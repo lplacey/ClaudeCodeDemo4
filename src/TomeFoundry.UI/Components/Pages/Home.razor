@@ -1,0 +1,136 @@
+@page "/"
+@implements IDisposable
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+<PageTitle>Projects · @AppInfo.Name</PageTitle>
+
+<div class="tf-page">
+    <div class="tf-page-header">
+        <h1>Projects</h1>
+        <input class="tf-input tf-search" type="search" placeholder="Search projects" aria-label="Search projects"
+               @bind="search" @bind:event="oninput" @bind:after="SearchChangedAsync" />
+        <label class="tf-check">
+            <input type="checkbox" @bind="showArchived" @bind:after="LoadAsync" /> Show archived
+        </label>
+    </div>
+
+    @if (projects is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else if (projects.Count == 0)
+    {
+        <div class="tf-empty">
+            @if (string.IsNullOrWhiteSpace(search))
+            {
+                <p>No projects yet. Create your first novel, screenplay or short story.</p>
+                <a class="tf-btn tf-btn-primary" href="/projects/new">Create a project</a>
+            }
+            else
+            {
+                <p>No projects match “@search”.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="tf-project-grid">
+            @foreach (var project in projects)
+            {
+                <article class="tf-project-card @(project.IsArchived ? "is-archived" : "")" @key="project.Id">
+                    <a class="tf-cover" href="/projects/@project.Id" aria-label="Open @project.Title">
+                        @if (project.CoverMediaId is { } cover)
+                        {
+                            <img src="/media/@cover" alt="" loading="lazy" />
+                        }
+                        else
+                        {
+                            <span class="tf-cover-initial" aria-hidden="true">@Initial(project.Title)</span>
+                        }
+                    </a>
+                    <div class="tf-card-body">
+                        <h2><a href="/projects/@project.Id">@project.Title</a></h2>
+                        <p class="tf-muted">@string.Join(" · ", new[] { project.Genre, project.Author }.Where(s => !string.IsNullOrEmpty(s)))</p>
+                        <span class="tf-badge">@project.Status</span>
+                        @if (project.IsArchived)
+                        {
+                            <span class="tf-badge">Archived</span>
+                        }
+                        @if (project.Role != ProjectRole.Owner)
+                        {
+                            <span class="tf-badge">@project.Role</span>
+                        }
+                    </div>
+                    <button class="tf-fav @(project.IsFavorite ? "is-on" : "")" aria-pressed="@project.IsFavorite"
+                            title="@(project.IsFavorite ? "Remove from favorites" : "Add to favorites")"
+                            @onclick="() => ToggleFavoriteAsync(project)">@(project.IsFavorite ? "★" : "☆")</button>
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<ProjectSummary>? projects;
+    private string search = "";
+    private bool showArchived;
+    private CancellationTokenSource? searchDelay;
+    private WorkspaceSession? session;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        projects = await Runner.RunAsync<ProjectService, IReadOnlyList<ProjectSummary>>(s => s.ListAsync(search, showArchived));
+
+    private async Task SearchChangedAsync()
+    {
+        searchDelay?.Cancel();
+        searchDelay = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(250, searchDelay.Token);
+            await LoadAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // A newer keystroke replaced this search.
+        }
+    }
+
+    private async Task ToggleFavoriteAsync(ProjectSummary project)
+    {
+        await Runner.RunAsync<ProjectService>(s => s.SetFavoriteAsync(project.Id, !project.IsFavorite));
+        session!.NotifyProjectsChanged();
+    }
+
+    private static string Initial(string title) => string.IsNullOrWhiteSpace(title) ? "?" : title.Trim()[..1].ToUpperInvariant();
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Projects)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        searchDelay?.Cancel();
+    }
+}

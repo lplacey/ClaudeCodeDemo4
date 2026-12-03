@@ -1,0 +1,235 @@
+@implements IAsyncDisposable
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@if (layout is null)
+{
+    <div class="tf-loading">Loading workspace…</div>
+}
+else
+{
+    <div class="tf-shell @ShellClasses" style="--tf-left-width:@(layout.Left.Width)px; --tf-right-width:@(layout.Right.Width)px">
+        <header class="tf-topbar">
+            <button class="tf-icon-btn tf-mobile-only" title="Navigator" aria-label="Toggle navigator" @onclick="() => ToggleOpen(PanelDock.Left)">☰</button>
+            <a href="/" class="tf-brand">@AppInfo.Name</a>
+            @if (context.ProjectTitle is { } title)
+            {
+                <span class="tf-context" title="Current project">@title</span>
+            }
+            <span class="tf-spacer"></span>
+            <a class="tf-btn tf-btn-primary tf-new-project" href="/projects/new">New project</a>
+            <button class="tf-icon-btn tf-mobile-only" title="Details" aria-label="Toggle details" @onclick="() => ToggleOpen(PanelDock.Right)">☷</button>
+        </header>
+
+        <Sidebar Dock="PanelDock.Left" Title="Navigator" Layout="layout" IsOpen="leftOpen"
+                 OnOpenChanged="open => SetOpen(PanelDock.Left, open)"
+                 OnModeChanged="mode => SetMode(PanelDock.Left, mode)"
+                 OnSectionToggled="ToggleSection" />
+
+        <main class="tf-main" @onclick="CloseOverlays">
+            @ChildContent
+        </main>
+
+        <Sidebar Dock="PanelDock.Right" Title="Details" Layout="layout" IsOpen="rightOpen"
+                 OnOpenChanged="open => SetOpen(PanelDock.Right, open)"
+                 OnModeChanged="mode => SetMode(PanelDock.Right, mode)"
+                 OnSectionToggled="ToggleSection" />
+
+        @if (toast is not null)
+        {
+            <div class="tf-toast" role="status" @onclick="() => toast = null">@toast</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private WorkspaceSession? session;
+    private WorkspaceLayoutModel? layout;
+    private EditorContext context = EditorContext.Empty;
+    private int seenOpenRequest;
+    private bool leftOpen;
+    private bool rightOpen;
+    private string? toast;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<WorkspaceShell>? selfRef;
+    private bool jsReady;
+
+    private string ShellClasses =>
+        $"left-{layout!.Left.Mode.ToString().ToLowerInvariant()} right-{layout.Right.Mode.ToString().ToLowerInvariant()}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        layout = session.Snapshot();
+        context = session.Context;
+        seenOpenRequest = context.OpenRequest;
+        session.Changed += OnSessionChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (jsReady || layout is null)
+        {
+            return;
+        }
+
+        jsReady = true;
+        selfRef = DotNetObjectReference.Create(this);
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+        await module.InvokeVoidAsync("initWorkspace", selfRef);
+
+        // Reopen panels that were in their own windows last time (or re-attach to windows that are still open).
+        var detached = layout.PanelsIn(PanelDock.Detached)
+            .Select(p => new { id = p.PanelId, bounds = p.Bounds })
+            .ToArray();
+        if (detached.Length > 0)
+        {
+            var blocked = await module.InvokeAsync<string[]>("restoreDetached", (object)detached);
+            foreach (var id in blocked)
+            {
+                session!.Update(l => l.Redock(id));
+            }
+
+            if (blocked.Length > 0)
+            {
+                ShowToast("The browser blocked reopening panel windows, so they were returned to the sidebars.");
+            }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnPanelMoved(string panelId, string dock, int index)
+    {
+        if (Enum.TryParse<PanelDock>(dock, out var target))
+        {
+            session!.Update(l => l.Move(panelId, target, index));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task OnPanelDetached(string panelId, int x, int y, int width, int height)
+    {
+        session!.Update(l => l.Detach(panelId, new WindowBounds(x, y, width, height)));
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task OnDetachedWindowClosed(string panelId)
+    {
+        session!.Update(l => l.Redock(panelId));
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task OnPopupBlocked(string panelId)
+    {
+        ShowToast("The browser blocked the new window. Allow pop-ups for this site to open panels in their own window.");
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnSidebarResized(string dock, int width)
+    {
+        if (Enum.TryParse<PanelDock>(dock, out var target))
+        {
+            session!.Update(l => l.SetSidebarWidth(target, width));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void SetMode(PanelDock dock, SidebarMode mode)
+    {
+        SetOpen(dock, false);
+        session!.Update(l => l.SetSidebarMode(dock, mode));
+    }
+
+    private void ToggleSection((string PanelId, bool Collapsed) change) =>
+        session!.Update(l => l.SetCollapsed(change.PanelId, change.Collapsed));
+
+    private void ToggleOpen(PanelDock dock) => SetOpen(dock, dock == PanelDock.Left ? !leftOpen : !rightOpen);
+
+    private void SetOpen(PanelDock dock, bool open)
+    {
+        if (dock == PanelDock.Left)
+        {
+            leftOpen = open;
+        }
+        else
+        {
+            rightOpen = open;
+        }
+    }
+
+    private void CloseOverlays()
+    {
+        leftOpen = false;
+        rightOpen = false;
+    }
+
+    private void ShowToast(string message)
+    {
+        toast = message;
+        _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => InvokeAsync(() =>
+        {
+            if (toast == message)
+            {
+                toast = null;
+                StateHasChanged();
+            }
+        }));
+    }
+
+    private void OnSessionChanged(WorkspaceChange change) => _ = InvokeAsync(() =>
+    {
+        if (change == WorkspaceChange.Layout)
+        {
+            layout = session!.Snapshot();
+        }
+        else if (change == WorkspaceChange.Context)
+        {
+            context = session!.Context;
+            if (context.OpenRequest != seenOpenRequest)
+            {
+                seenOpenRequest = context.OpenRequest;
+                CloseOverlays();
+                if (context.ProjectId is { } id)
+                {
+                    Navigation.NavigateTo($"/projects/{id}");
+                }
+            }
+        }
+
+        StateHasChanged();
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        if (module is not null)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("disposeWorkspace");
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The window is already gone.
+            }
+        }
+
+        selfRef?.Dispose();
+    }
+}

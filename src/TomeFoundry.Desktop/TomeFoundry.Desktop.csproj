@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Windows desktop host: runs the same AppHost on 127.0.0.1 inside WebView2 windows.
+       Uses the Web SDK so the Blazor framework script and static web assets are served exactly as in the Web host. -->
+  <PropertyGroup>
+    <!--
+      'Exe' rather than 'WinExe': the ASP.NET Core package that contributes _framework/blazor.web.js only does so
+      for 'Exe' projects. The app host is still built as a Windows GUI program (no console window); see the
+      TomeFoundryUseGuiAppHost target below.
+    -->
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- The components live in TomeFoundry.UI, so the SDK cannot infer that this host must serve the Blazor framework script. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyTitle>$(AppDisplayName)</AssemblyTitle>
+    <!-- The WebView2 package also ships a WPF control that is never loaded here; its WindowsBase version mismatch is harmless. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TomeFoundry.UI\TomeFoundry.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <!-- Build TomeFoundry.Desktop.exe with the Windows GUI subsystem, as the SDK would for 'WinExe'. -->
+  <Target Name="TomeFoundryUseGuiAppHost" AfterTargets="_GetAppHostCreationConfiguration">
+    <PropertyGroup>
+      <_UseWindowsGraphicalUserInterface>true</_UseWindowsGraphicalUserInterface>
+    </PropertyGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,29 @@
+namespace TomeFoundry.Application;
+
+public enum HostingMode
+{
+    Cloud,
+    Desktop,
+}
+
+/// <summary>Bound from the "Hosting" configuration section.</summary>
+public class HostingOptions
+{
+    public const string Section = "Hosting";
+
+    public HostingMode Mode { get; set; } = HostingMode.Cloud;
+}
+
+/// <summary>Bound from the "Storage" configuration section.</summary>
+public class StorageOptions
+{
+    public const string Section = "Storage";
+
+    /// <summary>Root for images and other files. May be a local folder, a UNC share, or a mounted volume.</summary>
+    public string MediaRoot { get; set; } = "";
+
+    /// <summary>Root for the search index. Must be local disk (not a network share) because of file locking.</summary>
+    public string IndexRoot { get; set; } = "";
+
+    public long MaxUploadBytes { get; set; } = 10 * 1024 * 1024;
+}

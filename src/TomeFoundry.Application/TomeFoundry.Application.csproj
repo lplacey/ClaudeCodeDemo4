@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TomeFoundry.Domain\TomeFoundry.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TomeFoundry.Tests" />
+  </ItemGroup>
+
+  <!--
+    Generates AppInfo.Name / AppInfo.Id from the AppDisplayName / AppId build properties (Directory.Build.props),
+    so the product name is a compile-time constant that can be changed with -p:AppDisplayName="...".
+  -->
+  <Target Name="GenerateAppInfo" BeforeTargets="BeforeCompile">
+    <PropertyGroup>
+      <_AppInfoFile>$(IntermediateOutputPath)AppInfo.g.cs</_AppInfoFile>
+      <_AppNameLiteral>$(AppDisplayName.Replace('\', '\\').Replace('"', '\"'))</_AppNameLiteral>
+      <_AppIdLiteral>$(AppId.Replace('\', '\\').Replace('"', '\"'))</_AppIdLiteral>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AppInfoLine Include="// &lt;auto-generated /&gt; from the AppDisplayName and AppId build properties (Directory.Build.props)." />
+      <_AppInfoLine Include="namespace TomeFoundry.Application%3B" />
+      <_AppInfoLine Include="/// &lt;summary&gt;Product branding, fixed at build time.&lt;/summary&gt;" />
+      <_AppInfoLine Include="public static class AppInfo" />
+      <_AppInfoLine Include="{" />
+      <_AppInfoLine Include="    /// &lt;summary&gt;The product name shown to users.&lt;/summary&gt;" />
+      <_AppInfoLine Include="    public const string Name = &quot;$(_AppNameLiteral)&quot;%3B" />
+      <_AppInfoLine Include="    /// &lt;summary&gt;Technical name without spaces, used for local data folders and key-ring isolation.&lt;/summary&gt;" />
+      <_AppInfoLine Include="    public const string Id = &quot;$(_AppIdLiteral)&quot;%3B" />
+      <_AppInfoLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_AppInfoFile)" Lines="@(_AppInfoLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_AppInfoFile)" />
+      <FileWrites Include="$(_AppInfoFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

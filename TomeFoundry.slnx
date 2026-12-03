@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TomeFoundry.Application/TomeFoundry.Application.csproj" />
+    <Project Path="src/TomeFoundry.Desktop/TomeFoundry.Desktop.csproj" />
+    <Project Path="src/TomeFoundry.Domain/TomeFoundry.Domain.csproj" />
+    <Project Path="src/TomeFoundry.Infrastructure/TomeFoundry.Infrastructure.csproj" />
+    <Project Path="src/TomeFoundry.UI/TomeFoundry.UI.csproj" />
+    <Project Path="src/TomeFoundry.Web/TomeFoundry.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TomeFoundry.Tests/TomeFoundry.Tests.csproj" />
+  </Folder>
+</Solution>

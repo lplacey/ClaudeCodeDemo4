@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Product branding. Set at build time; everything users see (window and page titles, header, PWA name, messages)
+    comes from the generated TomeFoundry.Application.AppInfo constants.
+      dotnet build -p:AppDisplayName="My Writing App"
+    AppId is the technical name used for data folders and key-ring isolation; it defaults to the letters and digits
+    of the display name ("Tome Foundry" -> "TomeFoundry") and can be set separately with -p:AppId=...
+    Changing either for an existing installation changes where its local data is looked up.
+  -->
+  <PropertyGroup>
+    <AppDisplayName Condition="'$(AppDisplayName)' == ''">Tome Foundry</AppDisplayName>
+    <AppId Condition="'$(AppId)' == ''">$([System.Text.RegularExpressions.Regex]::Replace('$(AppDisplayName)', '[^A-Za-z0-9]', ''))</AppId>
+    <AppId Condition="'$(AppId)' == ''">App</AppId>
+    <Product>$(AppDisplayName)</Product>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

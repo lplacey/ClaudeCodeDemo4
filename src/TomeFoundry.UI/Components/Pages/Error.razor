@@ -1,0 +1,25 @@
+@page "/Error"
+@using System.Diagnostics
+@layout PanelLayout
+
+<PageTitle>Error · @AppInfo.Name</PageTitle>
+
+<div class="tf-page">
+    <h1>Something went wrong</h1>
+    <p>An error occurred while processing your request.</p>
+    @if (!string.IsNullOrEmpty(RequestId))
+    {
+        <p><strong>Request ID:</strong> <code>@RequestId</code></p>
+    }
+    <a class="tf-btn" href="/">Back to projects</a>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Microsoft.AspNetCore.Http.HttpContext? HttpContext { get; set; }
+
+    private string? RequestId { get; set; }
+
+    protected override void OnInitialized() =>
+        RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

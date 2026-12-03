@@ -1,0 +1,66 @@
+# Tome Foundry for TrueNAS SCALE 24.10+ (Apps > Discover Apps > ⋮ > Install via YAML).
+#
+# Either let deploy/linux/install.sh fill this in (it writes a completed copy), or replace every CHANGE_ME_* value by hand:
+#   CHANGE_ME_DATA_ROOT    dataset path, e.g. /mnt/tank/apps/tomefoundry (create mssql, media, index, keys, backups inside it)
+#   CHANGE_ME_SA_PASSWORD  SQL Server 'sa' password (both places below must match)
+#   CHANGE_ME_VERSION      image version, e.g. 0.1.0
+#   CHANGE_ME_PORT         host port, e.g. 8080
+# Folder ownership: mssql -> UID 10001; media, index, keys, backups -> UID 1654. See README.md in this folder.
+#
+# Optional HTTPS with Caddy: remove the "#HTTPS# " prefix from the caddy block and set CHANGE_ME_DOMAIN.
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: "CHANGE_ME_SA_PASSWORD"
+    volumes:
+      - "CHANGE_ME_DATA_ROOT/mssql:/var/opt/mssql"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    image: "ghcr.io/OWNER/tomefoundry:CHANGE_ME_VERSION"
+    restart: unless-stopped
+    depends_on:
+      mssql:
+        condition: service_healthy
+    environment:
+      Hosting__Mode: "Cloud"
+      ConnectionStrings__Default: "Server=mssql;Database=TomeFoundry;User Id=sa;Password=CHANGE_ME_SA_PASSWORD;TrustServerCertificate=True;Encrypt=True"
+      Storage__MediaRoot: "/data/media"
+      Storage__IndexRoot: "/data/index"
+      DataProtection__KeysRoot: "/data/keys"
+    volumes:
+      - "CHANGE_ME_DATA_ROOT/media:/data/media"
+      - "CHANGE_ME_DATA_ROOT/index:/data/index"
+      - "CHANGE_ME_DATA_ROOT/keys:/data/keys"
+      - "CHANGE_ME_DATA_ROOT/backups:/data/backups"
+    ports:
+      - "CHANGE_ME_PORT:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "TomeFoundry.Web.dll", "--health-check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+#HTTPS#   caddy:
+#HTTPS#     image: caddy:2
+#HTTPS#     restart: unless-stopped
+#HTTPS#     depends_on:
+#HTTPS#       - web
+#HTTPS#     command: ["caddy", "reverse-proxy", "--from", "CHANGE_ME_DOMAIN", "--to", "web:8080"]
+#HTTPS#     ports:
+#HTTPS#       - "80:80"
+#HTTPS#       - "443:443"
+#HTTPS#     volumes:
+#HTTPS#       - "CHANGE_ME_DATA_ROOT/caddy/data:/data"
+#HTTPS#       - "CHANGE_ME_DATA_ROOT/caddy/config:/config"

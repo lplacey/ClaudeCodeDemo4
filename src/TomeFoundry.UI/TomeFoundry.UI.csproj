@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Shared front-end and composition root (AppHost) used by both the Web (Docker) and Desktop hosts. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TomeFoundry.Application\TomeFoundry.Application.csproj" />
+    <ProjectReference Include="..\TomeFoundry.Infrastructure\TomeFoundry.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TomeFoundry.Tests" />
+  </ItemGroup>
+
+</Project>

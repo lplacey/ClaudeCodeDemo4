@@ -1,0 +1,80 @@
+@inherits PanelBase
+@implements IDisposable
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+<div class="tf-explorer">
+    @if (projects is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else if (projects.Count == 0)
+    {
+        <p class="tf-muted">No projects yet.</p>
+    }
+    else
+    {
+        <ul class="tf-explorer-list">
+            @foreach (var project in projects)
+            {
+                <li>
+                    <button class="tf-explorer-item @(project.Id == selectedId ? "is-selected" : "")" @onclick="() => Open(project)">
+                        <span class="tf-explorer-title">@(project.IsFavorite ? "★ " : "")@project.Title</span>
+                        <span class="tf-explorer-meta">@project.Status</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+    @if (!IsDetached)
+    {
+        <a class="tf-btn tf-btn-small" href="/projects/new">+ New project</a>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<ProjectSummary>? projects;
+    private WorkspaceSession? session;
+    private Guid? selectedId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        selectedId = session.Context.ProjectId;
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        projects = await Runner.RunAsync<ProjectService, IReadOnlyList<ProjectSummary>>(s => s.ListAsync());
+
+    // Opening from any window (including a detached one) sets the shared context; the main window navigates to it.
+    private void Open(ProjectSummary project) => session!.SelectProject(project.Id, project.Title, open: true);
+
+    private void OnSessionChanged(WorkspaceChange change) => _ = InvokeAsync(async () =>
+    {
+        if (change == WorkspaceChange.Projects)
+        {
+            await LoadAsync();
+        }
+        else if (change == WorkspaceChange.Context)
+        {
+            selectedId = session!.Context.ProjectId;
+        }
+        else
+        {
+            return;
+        }
+
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

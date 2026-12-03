@@ -1,0 +1,78 @@
+@inherits PanelBase
+@implements IDisposable
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* Phase 0: follows the selected project to demonstrate cross-window context. Scene fields arrive in Phase 1.0. *@
+<div class="tf-scene-details">
+    @if (details is null)
+    {
+        <p class="tf-muted">Select a project in the Project Explorer.</p>
+    }
+    else
+    {
+        <dl class="tf-details">
+            <dt>Project</dt>
+            <dd data-testid="scene-details-project">@details.Title</dd>
+            <dt>Status</dt>
+            <dd>@details.Status</dd>
+            @if (details.Genre is not null)
+            {
+                <dt>Genre</dt>
+                <dd>@details.Genre</dd>
+            }
+        </dl>
+        <p class="tf-muted">Scene status, summary and metadata arrive in Phase 1.0. This panel follows the selection made in any window.</p>
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private ProjectDetails? details;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        details = null;
+        if (session!.Context.ProjectId is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            details = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(id));
+        }
+        catch (NotFoundException)
+        {
+            details = null;
+        }
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Context or WorkspaceChange.Projects)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

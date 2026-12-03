@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="/" />
+    <meta name="theme-color" content="#3b4a6b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="@AppInfo.Name" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="@Assets["_content/TomeFoundry.UI/icons/favicon.svg"]" />
+    <link rel="apple-touch-icon" href="@Assets["_content/TomeFoundry.UI/icons/apple-touch-icon.png"]" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["_content/TomeFoundry.UI/css/app.css"]" />
+    <ImportMap />
+    <HeadOutlet @rendermode="RenderMode" />
+</head>
+
+<body>
+    <Routes @rendermode="RenderMode" />
+    <script src="@Assets["_content/TomeFoundry.UI/lib/sortable/Sortable.min.js"]"></script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/service-worker.js').catch(() => { });
+        }
+    </script>
+</body>
+
+</html>
+
+@code {
+    // Prerendering is off: the workspace is entirely interactive and keeps per-window state
+    // (sidebars, detached windows) that must only be initialised once per circuit.
+    private static readonly IComponentRenderMode RenderMode = new InteractiveServerRenderMode(prerender: false);
+}

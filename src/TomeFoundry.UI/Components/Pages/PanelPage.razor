@@ -1,0 +1,84 @@
+@page "/panel/{PanelId}"
+@layout PanelLayout
+@implements IAsyncDisposable
+@inject PanelRegistry Registry
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+
+@if (descriptor is null)
+{
+    <PageTitle>Panel not found · @AppInfo.Name</PageTitle>
+    <div class="tf-page"><p>Unknown panel.</p></div>
+}
+else
+{
+    <PageTitle>@descriptor.Title · @AppInfo.Name</PageTitle>
+    <div class="tf-panel-window">
+        <header class="tf-panel-window-header">
+            <h1><span aria-hidden="true">@descriptor.Icon</span> @descriptor.Title</h1>
+            <button class="tf-btn tf-btn-small" title="Return this panel to its sidebar" @onclick="DockBack">Dock back</button>
+        </header>
+        <div class="tf-panel-window-body">
+            <DynamicComponent Type="descriptor.ComponentType" Parameters="parameters" />
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string PanelId { get; set; } = "";
+
+    private PanelDescriptor? descriptor;
+    private Dictionary<string, object?> parameters = [];
+    private WorkspaceSession? session;
+    private IJSObjectReference? module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        descriptor = Registry.Find(PanelId);
+        if (descriptor is null)
+        {
+            return;
+        }
+
+        parameters = new() { [nameof(PanelBase.Descriptor)] = descriptor, [nameof(PanelBase.IsDetached)] = true };
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+
+        // Covers the window being opened or reloaded directly: the panel is out of the sidebars while this window is open.
+        session.Update(l => l.Detach(PanelId, null));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && descriptor is not null)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+            await module.InvokeVoidAsync("initPanelWindow", PanelId);
+        }
+    }
+
+    private async Task DockBack()
+    {
+        session!.Update(l => l.Redock(PanelId));
+        if (module is not null)
+        {
+            await module.InvokeVoidAsync("closePanelWindow");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The window is already gone.
+            }
+        }
+    }
+}

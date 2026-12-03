@@ -1,0 +1,72 @@
+# Tome Foundry Docker edition: release compose file for any x86-64 Linux host with Docker Engine + Compose.
+# Normally installed by deploy/linux/install.sh, which writes the accompanying .env file.
+# Manual use:  cp .env.example .env  (edit it)  &&  docker compose up -d
+#
+# Data lives in host folders under TOMEFOUNDRY_DATA_ROOT so it can sit on a NAS dataset or file share:
+#   mssql/    SQL Server data (owned by UID 10001)
+#   media/    images and other files (owned by UID 1654; may be shared over SMB/NFS)
+#   index/    search index (UID 1654; must be local disk, not a network share)
+#   keys/     Data Protection keys (UID 1654; keep private)
+#   backups/  output of backup.sh
+
+name: tomefoundry
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}"
+    volumes:
+      - "${TOMEFOUNDRY_DATA_ROOT:?Set TOMEFOUNDRY_DATA_ROOT in .env}/mssql:/var/opt/mssql"
+    # Port 1433 is deliberately not published; only the web container talks to SQL Server.
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    image: "${TOMEFOUNDRY_IMAGE:-ghcr.io/OWNER/tomefoundry}:${TOMEFOUNDRY_VERSION:-0.1.0}"
+    restart: unless-stopped
+    depends_on:
+      mssql:
+        condition: service_healthy
+    environment:
+      Hosting__Mode: "Cloud"
+      ConnectionStrings__Default: "Server=mssql;Database=TomeFoundry;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      Storage__MediaRoot: "/data/media"
+      Storage__IndexRoot: "/data/index"
+      DataProtection__KeysRoot: "/data/keys"
+    volumes:
+      - "${TOMEFOUNDRY_DATA_ROOT}/media:/data/media"
+      - "${TOMEFOUNDRY_DATA_ROOT}/index:/data/index"
+      - "${TOMEFOUNDRY_DATA_ROOT}/keys:/data/keys"
+      - "${TOMEFOUNDRY_DATA_ROOT}/backups:/data/backups"
+    ports:
+      - "${TOMEFOUNDRY_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "TomeFoundry.Web.dll", "--health-check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # Optional automatic HTTPS (Let's Encrypt). Enabled with COMPOSE_PROFILES=https and TOMEFOUNDRY_DOMAIN in .env.
+  # The domain must resolve to this host and ports 80/443 must be reachable from the internet for certificates.
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - web
+    command: ["caddy", "reverse-proxy", "--from", "${TOMEFOUNDRY_DOMAIN:-localhost}", "--to", "web:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - "${TOMEFOUNDRY_DATA_ROOT}/caddy/data:/data"
+      - "${TOMEFOUNDRY_DATA_ROOT}/caddy/config:/config"

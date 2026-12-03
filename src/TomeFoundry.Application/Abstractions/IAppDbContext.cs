@@ -1,0 +1,22 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using TomeFoundry.Domain.Media;
+using TomeFoundry.Domain.Projects;
+using TomeFoundry.Domain.Workspace;
+
+namespace TomeFoundry.Application.Abstractions;
+
+public interface IAppDbContext
+{
+    DbSet<Project> Projects { get; }
+
+    DbSet<ProjectMember> ProjectMembers { get; }
+
+    DbSet<MediaAsset> MediaAssets { get; }
+
+    DbSet<WorkspaceLayout> WorkspaceLayouts { get; }
+
+    EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
+
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

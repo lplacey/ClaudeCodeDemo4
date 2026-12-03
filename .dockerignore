@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/App_Data/
+**/*.user
+.git/
+.vs/
+.vscode/
+Plan/
+tests/
+deploy/
+installer/
+src/TomeFoundry.Desktop/
+*.md

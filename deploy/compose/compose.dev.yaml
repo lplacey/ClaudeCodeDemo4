@@ -1,0 +1,41 @@
+# Developer compose file: builds the image from source and uses Docker-managed volumes.
+# Run from the repository root:
+#   docker compose -f deploy/compose/compose.dev.yaml up --build
+# then browse to http://localhost:8080
+
+name: tomefoundry-dev
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-Dev-Passw0rd-ChangeMe}"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    build:
+      context: ../..
+      dockerfile: src/TomeFoundry.Web/Dockerfile
+    image: tomefoundry:dev
+    depends_on:
+      mssql:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Server=mssql;Database=TomeFoundry;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Dev-Passw0rd-ChangeMe};TrustServerCertificate=True;Encrypt=True"
+    volumes:
+      - appdata:/data
+    ports:
+      - "8080:8080"
+
+volumes:
+  sqldata:
+  appdata:

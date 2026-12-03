@@ -1,0 +1,263 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace TomeFoundry.UI.Workspace;
+
+public enum SidebarMode
+{
+    /// <summary>Docked; the sidebar takes space from the editor.</summary>
+    Pinned,
+
+    /// <summary>An icon rail; the sidebar slides out over the editor on hover and hides again.</summary>
+    SlideOut,
+
+    /// <summary>An icon rail; the sidebar slides out only when an icon is clicked.</summary>
+    Collapsed,
+}
+
+public sealed record WindowBounds(int X, int Y, int Width, int Height);
+
+public sealed class SidebarSettings
+{
+    public const int MinWidth = 200;
+    public const int MaxWidth = 560;
+
+    public SidebarMode Mode { get; set; } = SidebarMode.Pinned;
+
+    public int Width { get; set; } = 300;
+}
+
+public sealed class PanelPlacement
+{
+    public string PanelId { get; set; } = "";
+
+    public PanelDock Dock { get; set; }
+
+    public int Order { get; set; }
+
+    public bool Collapsed { get; set; }
+
+    /// <summary>Where a detached panel returns to when its window closes.</summary>
+    public PanelDock LastDock { get; set; }
+
+    public int LastOrder { get; set; }
+
+    /// <summary>Last known window position and size while detached.</summary>
+    public WindowBounds? Bounds { get; set; }
+}
+
+/// <summary>
+/// The persisted workspace layout: sidebar modes and widths, and where each panel lives.
+/// Pure state with no I/O so it can be unit tested; <see cref="WorkspaceSession"/> handles locking and persistence.
+/// </summary>
+public sealed class WorkspaceLayoutModel
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Converters = { new JsonStringEnumConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public int Version { get; set; } = 1;
+
+    public SidebarSettings Left { get; set; } = new();
+
+    public SidebarSettings Right { get; set; } = new();
+
+    public List<PanelPlacement> Panels { get; set; } = [];
+
+    public static WorkspaceLayoutModel CreateDefault(PanelRegistry registry)
+    {
+        var model = new WorkspaceLayoutModel();
+        model.Normalize(registry);
+        return model;
+    }
+
+    public static WorkspaceLayoutModel Deserialize(string? json, PanelRegistry registry)
+    {
+        WorkspaceLayoutModel? model = null;
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                model = JsonSerializer.Deserialize<WorkspaceLayoutModel>(json, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                // A corrupt or incompatible layout falls back to the default rather than breaking the workspace.
+            }
+        }
+
+        model ??= new WorkspaceLayoutModel();
+        model.Normalize(registry);
+        return model;
+    }
+
+    public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
+
+    public WorkspaceLayoutModel Clone(PanelRegistry registry) => Deserialize(Serialize(), registry);
+
+    public SidebarSettings Sidebar(PanelDock dock) => dock == PanelDock.Right ? Right : Left;
+
+    public IReadOnlyList<PanelPlacement> PanelsIn(PanelDock dock) =>
+        Panels.Where(p => p.Dock == dock).OrderBy(p => p.Order).ToList();
+
+    public PanelPlacement? Find(string panelId) => Panels.FirstOrDefault(p => p.PanelId == panelId);
+
+    /// <summary>Moves a panel to a sidebar at the given index (0-based, clamped).</summary>
+    public bool Move(string panelId, PanelDock target, int index)
+    {
+        if (target == PanelDock.Detached || Find(panelId) is not { } panel)
+        {
+            return false;
+        }
+
+        var list = PanelsIn(target).Where(p => p != panel).ToList();
+        index = Math.Clamp(index, 0, list.Count);
+        if (panel.Dock == target && PanelsIn(target).ToList().IndexOf(panel) == index)
+        {
+            return false;
+        }
+
+        var source = panel.Dock;
+        list.Insert(index, panel);
+        panel.Dock = target;
+        Renumber(list);
+        if (source != target)
+        {
+            Renumber(PanelsIn(source).ToList());
+        }
+
+        return true;
+    }
+
+    public bool Detach(string panelId, WindowBounds? bounds)
+    {
+        if (Find(panelId) is not { } panel)
+        {
+            return false;
+        }
+
+        if (panel.Dock == PanelDock.Detached)
+        {
+            if (bounds is null || bounds == panel.Bounds)
+            {
+                return false;
+            }
+
+            panel.Bounds = bounds;
+            return true;
+        }
+
+        var source = panel.Dock;
+        panel.LastDock = source;
+        panel.LastOrder = panel.Order;
+        panel.Dock = PanelDock.Detached;
+        panel.Order = 0;
+        panel.Bounds = bounds ?? panel.Bounds;
+        Renumber(PanelsIn(source).ToList());
+        return true;
+    }
+
+    /// <summary>Returns a detached panel to the sidebar and position it came from.</summary>
+    public bool Redock(string panelId, WindowBounds? lastBounds = null)
+    {
+        if (Find(panelId) is not { Dock: PanelDock.Detached } panel)
+        {
+            return false;
+        }
+
+        if (lastBounds is not null)
+        {
+            panel.Bounds = lastBounds;
+        }
+
+        var target = panel.LastDock == PanelDock.Detached ? PanelDock.Left : panel.LastDock;
+        var list = PanelsIn(target).ToList();
+        list.Insert(Math.Clamp(panel.LastOrder, 0, list.Count), panel);
+        panel.Dock = target;
+        Renumber(list);
+        return true;
+    }
+
+    public bool SetCollapsed(string panelId, bool collapsed)
+    {
+        if (Find(panelId) is not { } panel || panel.Collapsed == collapsed)
+        {
+            return false;
+        }
+
+        panel.Collapsed = collapsed;
+        return true;
+    }
+
+    public bool SetSidebarMode(PanelDock dock, SidebarMode mode)
+    {
+        var sidebar = Sidebar(dock);
+        if (sidebar.Mode == mode)
+        {
+            return false;
+        }
+
+        sidebar.Mode = mode;
+        return true;
+    }
+
+    public bool SetSidebarWidth(PanelDock dock, int width)
+    {
+        var sidebar = Sidebar(dock);
+        width = Math.Clamp(width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);
+        if (sidebar.Width == width)
+        {
+            return false;
+        }
+
+        sidebar.Width = width;
+        return true;
+    }
+
+    /// <summary>Drops unknown or duplicate panels, adds newly registered ones in their default sidebar, and fixes ordering.</summary>
+    public void Normalize(PanelRegistry registry)
+    {
+        Left ??= new SidebarSettings();
+        Right ??= new SidebarSettings();
+        Left.Width = Math.Clamp(Left.Width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);
+        Right.Width = Math.Clamp(Right.Width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);
+
+        Panels = (Panels ?? [])
+            .Where(p => p is not null && registry.Find(p.PanelId) is not null)
+            .GroupBy(p => p.PanelId)
+            .Select(g => g.First())
+            .ToList();
+
+        foreach (var descriptor in registry.Panels)
+        {
+            if (Find(descriptor.Id) is null)
+            {
+                Panels.Add(new PanelPlacement
+                {
+                    PanelId = descriptor.Id,
+                    Dock = descriptor.DefaultDock,
+                    LastDock = descriptor.DefaultDock,
+                    Order = int.MaxValue,
+                });
+            }
+        }
+
+        foreach (var panel in Panels.Where(p => p.LastDock == PanelDock.Detached))
+        {
+            panel.LastDock = registry.Find(panel.PanelId)!.DefaultDock;
+        }
+
+        Renumber(PanelsIn(PanelDock.Left).ToList());
+        Renumber(PanelsIn(PanelDock.Right).ToList());
+    }
+
+    private static void Renumber(List<PanelPlacement> ordered)
+    {
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Order = i;
+        }
+    }
+}

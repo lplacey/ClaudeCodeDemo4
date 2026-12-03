@@ -1,0 +1,33 @@
+@* A collapsible, draggable panel inside a sidebar. The root element is what the drag-and-drop library moves. *@
+<section class="tf-panel @(Collapsed ? "is-collapsed" : "")" data-panel-id="@Descriptor.Id">
+    <header class="tf-panel-header" title="Drag to move; drag outside the window to open it separately">
+        <button class="tf-panel-toggle" aria-expanded="@(!Collapsed)" @onclick="() => OnToggle.InvokeAsync(!Collapsed)">
+            <span class="tf-chevron" aria-hidden="true">▸</span>
+            <span class="tf-panel-icon" aria-hidden="true">@Descriptor.Icon</span>
+            @Descriptor.Title
+        </button>
+        <button class="tf-icon-btn tf-popout" data-tf-popout="@Descriptor.Id" title="Open in a new window" aria-label="Open @Descriptor.Title in a new window">⧉</button>
+    </header>
+    @if (!Collapsed)
+    {
+        <div class="tf-panel-body">
+            <DynamicComponent Type="Descriptor.ComponentType" Parameters="parameters" />
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public PanelDescriptor Descriptor { get; set; } = default!;
+
+    [Parameter]
+    public bool Collapsed { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnToggle { get; set; }
+
+    private Dictionary<string, object?> parameters = [];
+
+    protected override void OnParametersSet() =>
+        parameters = new() { [nameof(PanelBase.Descriptor)] = Descriptor, [nameof(PanelBase.IsDetached)] = false };
+}

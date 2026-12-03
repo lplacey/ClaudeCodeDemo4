@@ -1,0 +1,9 @@
+{
+  "name": "tomefoundry-e2e",
+  "private": true,
+  "description": "Browser, desktop and YAML checks for Tome Foundry (see README.md)",
+  "dependencies": {
+    "playwright-core": "^1",
+    "yaml": "^2"
+  }
+}

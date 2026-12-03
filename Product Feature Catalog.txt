@@ -1,0 +1,794 @@
+Product Feature Catalog
+
+This catalog consolidates the features of 6 noteable writing applications.
+
+1. Project and Manuscript Management
+
+These features provide the organizational foundation for managing individual books, multiple manuscripts, and entire writing projects.
+
+#	Feature	Description
+1.1	Project Dashboard			Centralized dashboard displaying all writing projects.
+1.2	Create New Project			Create a novel, screenplay, short story, or other writing project.
+1.3	Project Templates			Start projects using predefined structures and templates. See also 1.20 Guided Writing Templates.
+1.4	Custom Project Templates		Save existing project structures as reusable templates.
+1.5	Multiple Projects			Manage multiple writing projects simultaneously.
+1.6	Project Workspaces			Maintain separate workspaces for different books or projects.
+1.7	Book Series Management			Organize multiple novels into a connected series.
+1.8	Shared Series Information		Share characters, locations, and worldbuilding information between books. See also 5.20, 6.18, 12.15.
+1.9	Pen Name Management			Organize books under different author identities.
+1.10	Project Cover Images			Assign cover artwork to manuscripts.
+1.11	Project Metadata			Store title, genre, author, description, status, and other attributes.
+1.12	Custom Metadata Fields			Define additional project attributes.
+1.13	Project Favorites			Pin frequently accessed projects.
+1.14	Project Search				Search for projects and their contents.
+1.15	Project Import				Import existing manuscripts and documents. See also 16.8.
+1.16	Project Export				Export projects or manuscripts to supported formats.
+1.17	Project Archive				Archive completed or inactive projects.
+1.18	Project Navigation History		Return to previously viewed project sections.
+1.19	Project Library				Browse and organize all writing resources.
+1.20	Guided Writing Templates		Step-by-step structures for fiction, nonfiction, screenplays, stage plays, and other writing.
+
+Notable applications: Scrivener, Novelcrafter, Speare, LivingWriter.
+
+2. Writing Editor and Manuscript Composition
+
+The editor is the central component of a writing application.
+
+#	Feature	Description
+2.1	Rich Text Editor			Write and format manuscript content.
+2.2	Block-Based Editor			Organize writing into independently movable blocks.
+2.3	Paragraph Editor			Rearrange sentences within paragraphs.
+2.4	Distraction-Free Writing		Hide unnecessary interface elements. See also 15.16.
+2.5	Full-Screen Writing			Expand the editor to occupy the available screen.
+2.6	Typewriter Mode				Keep the active writing position centered.
+2.7	Custom Fonts				Select fonts for manuscript composition.
+2.8	Font Size Adjustment			Adjust text size independently of document output.
+2.9	Line Spacing Controls			Customize spacing between lines.
+2.10	Paragraph Spacing			Adjust spacing between paragraphs.
+2.11	Text Alignment				Support left, right, centered, and justified alignment.
+2.12	Text Styling				Bold, italic, underline, and other formatting.
+2.13	Heading Styles				Apply hierarchical document headings.
+2.14	Lists					Create numbered and bulleted lists.
+2.15	Block Quotes				Format quotations and excerpts.
+2.16	Text Highlighting			Highlight important passages. See also 10.4.
+2.17	Inline Annotations			Attach notes directly to manuscript text.
+2.18	Inline Comments				Add editorial comments to specific passages. See also 10.5, 12.5. See also 15.25 Universal Comments.
+2.19	Split-Screen Editing			Display multiple documents simultaneously.
+2.20	Side-by-Side Reference			Display research alongside manuscript content.
+2.21	Continuous Manuscript View		Combine chapters into one continuous editing experience.
+2.22	Individual Scene Editing		Edit scenes independently.
+2.23	Individual Chapter Editing		Edit chapters independently.
+2.24	Drag-and-Drop Paragraphs		Rearrange writing without cutting and pasting.
+2.25	Collapsible Content Blocks		Expand or collapse sections of content.
+2.26	Autosave				Automatically preserve writing changes.
+2.27	Undo and Redo				Reverse or reapply editing operations.
+2.28	Find and Replace			Search for and replace manuscript text.
+2.29	Word Count Display			Display manuscript and section word counts.
+2.30	Character Count				Display character totals.
+2.31	Dark Mode				Provide a low-light writing interface. See also 15.14.
+2.32	Custom Editor Themes			Adjust colors and writing appearance.
+2.33	Accessibility Fonts			Support dyslexia-friendly font options.
+2.34	Page View				Display content using a printed-page layout.
+2.35	Custom Style Sheets			Define named paragraph and character styles.
+2.36	Screenplay Formatting			Automatically format scene headings, action, characters, dialogue, parentheticals, and transitions.
+2.37	Speech-to-Text Dictation		Convert spoken language into manuscript text.
+
+Notable applications: Scrivener, Speare, Novelcrafter, Chapterly.
+
+3. Manuscript Structure and Organization
+
+These features help authors manage complex manuscripts without requiring them to write sequentially.
+
+#	Feature	Description
+3.1	Hierarchical Manuscript Tree		Organize manuscripts into nested sections.
+3.2	Parts					Divide books into major sections.
+3.3	Chapters				Create and manage chapters.
+3.4	Scenes					Divide chapters into individual scenes.
+3.5	Subsections				Create additional structural levels.
+3.6	Folders					Group related manuscript elements.
+3.7	Drag-and-Drop Reordering		Rearrange manuscript sections visually.
+3.8	Chapter Splitting			Divide a chapter into smaller sections.
+3.9	Chapter Merging				Combine multiple chapters or sections.
+3.10	Scene Splitting				Divide scenes into separate units.
+3.11	Scene Archive				Preserve unused or removed scenes. Part of the Stash feature.
+3.12	Scene Status				Track planned, drafted, revised, and completed scenes.
+3.13	Chapter Status				Track the completion status of chapters.
+3.14	Scene Summaries				Attach summaries to scenes.
+3.15	Chapter Summaries			Attach summaries to chapters.
+3.16	Scene Notes				Store notes associated with individual scenes.
+3.17	Chapter Notes				Store chapter-specific research and reminders.
+3.18	Scene Metadata				Track POV, setting, timeline, and other attributes.
+3.19	Custom Scene Labels			Apply user-defined organizational labels.
+3.20	Scene Subtitles				Identify time, location, or narrative shifts.
+3.21	Multiple Manuscript Views		Switch between tree, outline, card, and document views.
+3.22	Combined Manuscript Editing		Edit multiple sections as one continuous document.
+3.23	Front Matter				Manage title pages, dedications, and copyright pages.
+3.24	Back Matter				Manage acknowledgments, appendices, and author notes.
+
+Notable applications: Scrivener, Novelcrafter, LivingWriter, Chapterly.
+
+4. Plotting, Outlining, and Story Planning
+
+This category combines the strongest planning capabilities across the six applications.
+
+#	Feature	Description
+4.1	Traditional Outline			Build hierarchical story outlines.
+4.2	Visual Story Outline			Represent the story using cards or visual elements.
+4.3	Corkboard View				Arrange chapters and scenes as index cards.
+4.4	Infinite Planning Canvas		Freely position story elements on a visual workspace. See also 8.1.
+4.5	Story Planning Grid			Organize acts, chapters, and scenes in a grid.
+4.6	Story Matrix				Compare story elements across multiple dimensions.
+4.7	Story Structure Templates		Use predefined narrative frameworks.
+4.8	Three-Act Structure			Plan stories using three major acts.
+4.9	Hero's Journey				Plan using the Hero's Journey framework.
+4.10	Save the Cat Structure			Organize stories using defined narrative beats.
+4.11	Freytag's Pyramid			Plan exposition, rising action, climax, and resolution.
+4.12	Story Beat Management			Define and track individual narrative beats.
+4.13	Plot Point Tracking			Track major events and turning points.
+4.14	Subplot Management			Manage secondary storylines.
+4.15	Multiple Story Arcs			Track parallel or intersecting narrative arcs.
+4.16	Character Arc Planning			Map character development throughout the story.
+4.17	POV Tracking				Identify viewpoint characters by scene.
+4.18	Multiple POV Management			Organize stories involving multiple narrators.
+4.19	Narrative Timeline			Track the chronological sequence of events.
+4.20	Nonlinear Story Planning		Organize events independently of manuscript order.
+4.21	Story Cards				Create movable cards representing narrative elements. See also 8.2.
+4.22	Card Connections			Draw relationships between story elements. See also 8.14.
+4.23	Nested Planning Boards			Create boards within other boards. See also 8.15.
+4.24	Color-Coded Storylines			Visually distinguish narrative threads.
+4.25	Story Progression Tracking		Track how narrative elements evolve.
+4.26	Alternative Plot Storage		Preserve unused plot ideas. Part of the Stash feature.
+4.27	Discovery Writing Support		Allow stories to develop without predefined outlines.
+4.28	Outline-to-Manuscript Integration	Connect planning elements directly to manuscript sections.
+4.29	Theme Tracking				Track themes and where they appear in the story.
+
+Notable applications: Milanote, Novelcrafter, Scrivener, LivingWriter, Chapterly.
+
+Important distinction: Some story structures above are native templates in particular applications, while others are supported through customizable outlining tools. They should not all be interpreted as built-in templates in every product.
+
+5. Character Development and Management
+#	Feature	Description
+5.1	Character Database			Centralized repository of characters.
+5.2	Character Profiles			Detailed information about individual characters.
+5.3	Character Templates			Predefined character development forms.
+5.4	Custom Character Fields			User-defined character attributes.
+5.5	Character Images			Attach portraits or reference images.
+5.6	Physical Descriptions			Track appearance and distinguishing features.
+5.7	Personality Profiles			Record personality traits.
+5.8	Character Backgrounds			Document history and backstory.
+5.9	Character Motivations			Track goals and motivations.
+5.10	Character Relationships			Connect characters to one another.
+5.11	Relationship Visualization		Display relationships graphically.
+5.12	Character Arcs				Track personal development.
+5.13	Character Progressions			Track changes to characters over time.
+5.14	Character Aliases			Track alternate names and nicknames.
+5.15	Character Mentions			Identify where characters appear in manuscripts.
+5.16	Character Appearance Timeline		Display appearances throughout the story.
+5.17	Character POV Assignment		Identify scenes narrated by each character.
+5.18	Character Tags				Categorize characters using labels.
+5.19	Character Search			Search character information.
+5.20	Shared Series Characters		Reuse character profiles across books. See also 1.8, 6.18, 12.15.
+5.21	Character Reference Links		Link character profiles to manuscript passages.
+5.22	Character Appearance Heatmap		Visualize character presence throughout the manuscript.
+5.23	Characters per Scene Analysis		Identify which characters appear together.
+
+Notable applications: Novelcrafter, Chapterly, LivingWriter, Milanote.
+
+6. Worldbuilding and Story Bible
+#	Feature	Description
+6.1	Story Bible				Central repository of story information. Also called Story Elements (characters, places, objects, plots, and themes).
+6.2	Worldbuilding Database			Store details about fictional worlds.
+6.3	Location Database			Maintain locations and settings.
+6.4	Location Profiles			Document detailed location information.
+6.5	Location Images				Attach visual references to locations.
+6.6	Object Database				Track important objects and artifacts.
+6.7	Organization Database			Track organizations, groups, and factions.
+6.8	Lore Management				Maintain fictional history and mythology.
+6.9	Custom Worldbuilding Categories		Create categories tailored to different genres.
+6.10	Custom Worldbuilding Fields		Define additional attributes.
+6.11	Relationship Mapping			Link related worldbuilding entities.
+6.12	Bidirectional Links			Automatically maintain relationships in both directions.
+6.13	Automatic Entity Detection		Recognize references to known story elements. See also 6.21 Codex.
+6.14	Entity Mention Tracking			Identify where story elements appear.
+6.15	Entity Aliases				Track alternative names for entities.
+6.16	Entity Progressions			Track how worldbuilding details change over time.
+6.17	Timeline-Based Lore			Associate worldbuilding details with specific time periods.
+6.18	Cross-Book Worldbuilding		Share story information across a series. See also 1.8, 5.20, 12.15.
+6.19	Story Bible Search			Search all worldbuilding information.
+6.20	Visual Worldbuilding Boards		Arrange fictional-world information visually.
+6.21	Codex					Build a list of characters and places from the manuscript that can populate Story Elements.
+
+Notable applications: Novelcrafter, LivingWriter, Chapterly, Speare.
+
+7. Research, Notes, and Knowledge Management
+#	Feature	Description
+7.1	Research Library			Centralized storage for research materials.
+7.2	Research Notes				Create notes containing background information.
+7.3	Chapter Research			Associate research with individual chapters.
+7.4	Scene Research				Associate research with specific scenes.
+7.5	Web Clipper				Capture information from websites.
+7.6	URL Bookmarks				Save links to external resources.
+7.7	Image Collection			Store reference images.
+7.8	Video References			Store or link to video resources.
+7.9	Audio References			Maintain audio research materials.
+7.10	PDF References				Store and view PDF research documents.
+7.11	File Attachments			Attach external files to projects.
+7.12	Research Boards				Organize research visually. Also called Research Board.
+7.13	Research Tags				Categorize research materials.
+7.14	Research Search				Search research notes and references.
+7.15	Source Attribution			Preserve the source of collected information.
+7.16	Research-to-Manuscript Links		Link research to relevant writing.
+7.17	Bidirectional Research Links		Navigate relationships in either direction.
+7.18	Research Side Panel			Display references beside the editor.
+7.19	Snippet Collection			Store small fragments of writing or research. Part of the Stash feature.
+7.20	Idea Archive				Preserve ideas that are not currently being used. Part of the Stash feature.
+7.21	Reusable Knowledge Library		Reuse research across projects.
+7.22	Nested Notes				Organize notes hierarchically.
+7.23	Visual Knowledge Mapping		Display relationships between ideas.
+
+Notable applications: Milanote, Scrivener, Speare, LivingWriter.
+
+8. Visual Planning and Creative Boards
+
+Milanote is particularly strong in this area, with Chapterly and LivingWriter also offering dedicated visual planning capabilities.
+
+#	Feature	Description
+8.1	Infinite Canvas				Create unrestricted visual planning spaces. See also 4.4.
+8.2	Drag-and-Drop Cards			Freely position planning elements. See also 4.21.
+8.3	Text Cards				Add text-based planning items.
+8.4	Image Cards				Add images to boards.
+8.5	Video Cards				Include video references.
+8.6	Link Cards				Add website references.
+8.7	Document Cards				Represent documents visually.
+8.8	Character Cards				Display character information.
+8.9	Location Cards				Display setting information.
+8.10	Scene Cards				Represent manuscript scenes.
+8.11	Chapter Cards				Represent chapters.
+8.12	Moodboards				Assemble visual inspiration collections.
+8.13	Mind Maps				Explore relationships between ideas.
+8.14	Connection Lines			Draw relationships between cards. See also 4.22.
+8.15	Nested Boards				Organize complex boards hierarchically. See also 4.23.
+8.16	Board Templates				Start with predefined board layouts.
+8.17	Board Sharing				Share boards with collaborators.
+8.18	Board Comments				Collect feedback on board content. See also 15.25 Universal Comments.
+8.19	Color Coding				Categorize board elements visually.
+8.20	Visual Storyboarding			Represent narrative sequences visually.
+
+Notable applications: Milanote, Chapterly, LivingWriter, Scrivener.
+
+9. AI Writing Assistance
+
+Novelcrafter, LivingWriter, and Chapterly provide particularly extensive AI-related functionality.
+
+#	Feature	Description
+9.1	AI Writing Assistant			Provide AI assistance within the writing application. Optional; see 9.38 AI Opt-In Controls.
+9.2	AI Chat					Discuss manuscripts and writing ideas with AI.
+9.3	Context-Aware AI			Provide manuscript information to the AI.
+9.4	AI Brainstorming			Generate ideas and explore possibilities.
+9.5	AI Story Generation			Generate story concepts.
+9.6	AI Outline Generation			Create story or chapter outlines.
+9.7	AI Scene Generation			Generate draft scene content.
+9.8	AI Text Continuation			Continue writing from the cursor position.
+9.9	AI Rewriting				Rewrite selected passages.
+9.10	AI Text Expansion			Expand short passages.
+9.11	AI Text Simplification			Simplify complex passages.
+9.12	AI Dialogue Generation			Generate dialogue.
+9.13	AI Dialogue Conversion			Convert narration into dialogue.
+9.14	AI Character Generation			Generate character concepts and profiles.
+9.15	AI Worldbuilding			Generate fictional-world details.
+9.16	AI Scene Summaries			Summarize individual scenes.
+9.17	AI Chapter Summaries			Summarize chapters.
+9.18	AI Manuscript Analysis			Analyze longer manuscripts.
+9.19	AI Editorial Feedback			Suggest writing improvements.
+9.20	AI Title Generation			Generate book titles.
+9.21	AI Blurb Generation			Generate book descriptions.
+9.22	AI Cover Concepts			Generate ideas or artwork for covers.
+9.23	AI Image Generation			Generate visual story assets.
+9.24	AI Character Detection			Identify characters in manuscript text. See also 6.21 Codex.
+9.25	AI Story Beat Extraction		Extract story beats from content.
+9.26	AI Context Selection			Control which manuscript information AI receives.
+9.27	AI Model Selection			Choose among supported AI models.
+9.28	External AI Provider Integration	Connect to third-party AI services.
+9.29	Local AI Models				Connect to locally hosted models.
+9.30	Custom AI Prompts			Create reusable instructions.
+9.31	Prompt Templates			Save standardized AI workflows.
+9.32	Prompt Components			Build prompts using reusable components.
+9.33	Prompt Preview				Inspect prompts before sending them.
+9.34	AI Parameter Controls			Adjust model configuration settings.
+9.35	AI Content Exclusion			Exclude selected information from AI context.
+9.36	AI Output Review			Review suggestions before incorporating them.
+9.37	AI Conversation Extraction		Convert AI-generated ideas into story elements.
+9.38	AI Opt-In Controls			AI is optional and off by default; enable it per user or per project.
+
+Notable applications: Novelcrafter, LivingWriter, Chapterly.
+
+10. Editing, Revision, and Quality Control
+#	Feature	Description
+10.1	Spell Checking				Identify spelling errors.
+10.2	Grammar Checking			Identify grammatical problems.
+10.3	Writing Style Suggestions		Recommend improvements to prose.
+10.4	Text Highlighting			Mark passages requiring attention. See also 2.16.
+10.5	Editorial Comments			Attach feedback to manuscript content. See also 2.18, 12.5. See also 15.25 Universal Comments.
+10.6	Suggested Edits				Propose changes without immediately applying them. See also 12.7.
+10.7	Accept or Reject Changes		Review proposed revisions.
+10.8	Revision History			View previous versions of content. See also 16.2.
+10.9	Version Restoration			Restore earlier manuscript versions. See also 16.3.
+10.10	Document Snapshots			Capture a manuscript state before editing. See also 16.4.
+10.11	Version Comparison			Compare earlier and current versions.
+10.12	Scene Revision Status			Track which scenes require revision.
+10.13	Revision Notes				Store editing instructions.
+10.14	Repetitive Word Detection		Identify frequently repeated words.
+10.15	Dialogue Analysis			Analyze dialogue patterns and tags.
+10.16	Character Consistency Review		Review character information for inconsistencies.
+10.17	Scene Length Analysis			Compare scene lengths.
+10.18	Character Appearance Analysis		Identify character distribution across scenes.
+10.19	Manuscript Review Dashboard		Summarize revision-related information.
+
+Notable applications: Scrivener, Novelcrafter, Chapterly, LivingWriter.
+
+11. Writing Goals, Productivity, and Statistics
+#	Feature	Description
+11.1	Daily Word Goals			Define daily writing targets.
+11.2	Weekly Word Goals			Define weekly writing targets.
+11.3	Monthly Word Goals			Define monthly writing targets.
+11.4	Project Word Goals			Define manuscript-level targets.
+11.5	Chapter Word Goals			Define targets for individual chapters.
+11.6	Session Word Goals			Define targets for individual writing sessions.
+11.7	Progress Indicators			Visually display writing progress.
+11.8	Writing History				Track writing activity over time.
+11.9	Daily Word Statistics			Track words written each day.
+11.10	Manuscript Statistics			Display overall manuscript metrics.
+11.11	Scene Statistics			Display scene-level writing metrics.
+11.12	Writing Task Lists			Track outstanding writing tasks. Part of Task Management.
+11.13	Writing Deadlines			Track project deadlines. Part of Task Management.
+11.14	Project Completion Tracking		Track overall manuscript completion.
+11.15	Writing Progress Dashboard		Display goals and statistics centrally.
+11.16	Session Word Statistics			Track words written during each writing session.
+
+Notable applications: Scrivener, LivingWriter, Chapterly, Novelcrafter.
+
+12. Collaboration and Sharing
+#	Feature	Description
+12.1	Project Sharing				Share writing projects with other users. See also 12.16-12.18 and section 20.
+12.2	Real-Time Collaboration			Allow multiple users to edit simultaneously.
+12.3	Collaborative Editing			Support coauthors and editors.
+12.4	Live Editing Cursors			Display collaborator editing positions.
+12.5	Collaborative Comments			Allow feedback on manuscript content. See also 2.18, 10.5. See also 15.25 Universal Comments.
+12.6	Comment Replies				Support threaded discussions.
+12.7	Suggested Changes			Allow collaborators to propose edits. See also 10.6.
+12.8	Reviewer Invitations			Invite proofreaders or editors. See also 12.16-12.18 and section 20.
+12.9	Team Workspaces				Organize writing teams.
+12.10	Writing Groups				Support shared projects within writing communities.
+12.11	Private Sharing Links			Share selected content through private links.
+12.12	View-Only Sharing			Allow access without editing permissions. See also 12.16-12.18 and section 20.
+12.13	Collaboration Permissions		Control access to shared content. See also 12.16-12.18 and section 20.
+12.14	Shared Planning Boards			Collaborate on visual planning.
+12.15	Shared Series Information		Share worldbuilding information across collaborative projects. See also 1.8, 5.20, 6.18.
+12.16	Project Privacy Control			Keep projects private by default or share them at the writer's discretion.
+12.17	Annotate-Only Access			Allow collaborators to comment without editing.
+12.18	Email Project Invitations		Invite users by email with view, annotate, or edit rights.
+
+Notable applications: Chapterly, Novelcrafter, Milanote, Speare.
+
+13. Publishing, Exporting, and Book Production
+#	Feature	Description
+13.1	Manuscript Compilation			Combine chapters into a single manuscript. Also called Compile.
+13.2	DOCX Export				Export manuscripts to Microsoft Word format.
+13.3	PDF Export				Generate PDF documents.
+13.4	EPUB Export				Generate EPUB ebooks.
+13.5	MOBI Export				Generate MOBI ebook files.
+13.6	Markdown Export				Export manuscript content as Markdown.
+13.7	Plain Text Export			Export manuscripts as text files.
+13.8	RTF Export				Export rich-text documents.
+13.9	Final Draft Export			Export screenplay content.
+13.10	Print Formatting			Format manuscripts for physical books.
+13.11	Print-Ready PDF				Generate print-production documents.
+13.12	Book Trim Sizes				Configure physical book dimensions.
+13.13	Typesetting Templates			Apply predefined book layouts.
+13.14	Chapter Heading Styles			Customize chapter headings.
+13.15	Drop Caps				Add decorative initial letters.
+13.16	Headers and Footers			Configure page headers and footers.
+13.17	Page Numbering				Configure manuscript page numbers.
+13.18	Text Justification			Apply book-style text alignment.
+13.19	Hyphenation				Control automatic word hyphenation.
+13.20	Cover Designer				Design book covers.
+13.21	Cover Templates				Start with predefined cover layouts.
+13.22	Paperback Covers			Design paperback covers.
+13.23	Hardcover Covers			Design hardcover covers.
+13.24	Ebook Covers				Design digital covers.
+13.25	Cover Barcode				Include a barcode in print cover designs.
+13.26	Print Bleed				Configure print-production bleed areas.
+13.27	CMYK Cover Output			Generate print-oriented cover files.
+13.28	Publishing Preview			Review formatted book output.
+13.29	Multiple Export Profiles		Apply different formatting for different destinations.
+13.30	Repeated Exports			Regenerate output after manuscript changes.
+
+Notable applications: Chapterly and Scrivener, with export functionality also provided by other products.
+
+14. Reader Engagement, Publishing, and Monetization
+
+This category is primarily derived from Chapterly.
+
+#	Feature	Description
+14.1	Author Profile				Create a public author profile.
+14.2	Book Landing Pages			Create public pages for individual books.
+14.3	Chapter Publishing			Publish chapters directly to readers.
+14.4	Reader Following			Allow readers to follow authors or stories.
+14.5	Reader Comments				Allow readers to comment on published content.
+14.6	Reader Reactions			Collect reactions to published chapters.
+14.7	Reader Notifications			Notify followers about new content.
+14.8	Reader Messaging			Communicate with readers.
+14.9	Content Discovery			Allow readers to discover books and authors.
+14.10	Author Updates				Publish announcements and updates.
+14.11	Multimedia Posts			Publish images, audio, video, and links.
+14.12	Paid Memberships			Offer recurring paid subscriptions.
+14.13	Membership Tiers			Create multiple subscription levels.
+14.14	Exclusive Content			Restrict selected content to members.
+14.15	Early Chapter Access			Offer early access to chapters.
+14.16	Direct Book Sales			Sell complete digital books.
+14.17	Reader Tips				Accept financial support from readers.
+14.18	Payment Integration			Connect author payment accounts.
+14.19	Earnings Dashboard			Track revenue and transactions.
+14.20	Earnings Goals				Set and monitor revenue targets.
+14.21	Audience Analytics			Monitor reader engagement and growth.
+
+Primary application: Chapterly.
+
+15. Application Interface and User Experience
+#	Feature	Description
+15.1	Modern Workspace			Provide a unified writing interface.
+15.2	Customizable Layout			Allow users to configure workspace arrangements. See also 15.27-15.32.
+15.3	Resizable Panels			Adjust the dimensions of workspace panels.
+15.4	Split-Screen Layouts			Display multiple content areas.
+15.5	Multiple Open Documents			Work with several documents simultaneously.
+15.6	Pin Panels				Keep important references visible. See also 15.27-15.32.
+15.7	Navigation Sidebar			Navigate manuscripts and resources. See also 15.27-15.32.
+15.8	Collapsible Sidebar			Hide navigation when unnecessary. See also 15.27-15.32.
+15.9	Contextual Information Panel		Display relevant metadata and references. See also 15.27-15.32.
+15.10	Quick Search				Locate content quickly.
+15.11	Favorites				Pin frequently accessed resources.
+15.12	Navigation History			Return to recently visited content.
+15.13	Light Mode				Provide a light-colored interface.
+15.14	Dark Mode				Provide a dark-colored interface. See also 2.31.
+15.15	Adjustable Typography			Customize interface and editor text.
+15.16	Distraction-Free Mode			Minimize visible interface elements. See also 2.4.
+15.17	Keyboard Shortcuts			Support efficient keyboard navigation.
+15.18	Mobile-Friendly Interface		Support writing on smaller devices.
+15.19	Desktop Application			Provide a desktop writing experience.
+15.20	Web Application				Provide browser-based access.
+15.21	Mobile Application			Provide smartphone or tablet access. iOS is served by the responsive web application; see 15.26.
+15.22	Cross-Device Synchronization		Synchronize content between supported devices.
+15.23	Workspace Switching			Switch between projects or workspaces.
+15.24	Customizable Metadata Views		Configure displayed information.
+15.25	Universal Comments			Annotate any content: manuscript, boards, story elements, research, and scripts.
+15.26	iOS Support				Write from Apple devices using the responsive web application or installable PWA.
+15.27	Left Navigation Sidebar			Project explorer, chapters, scenes, characters, locations, plotlines, and research.
+15.28	Right Context Sidebar			Scene details, character references, writing goals, AI assistant, and notes.
+15.29	Pinnable Slide-Out Sidebars		Pin, slide out, or collapse each sidebar to maximize writing space.
+15.30	Collapsible Panel Sections		Expand or collapse each panel within a sidebar.
+15.31	Movable Panels Between Sidebars		Drag panels from one sidebar to the other.
+15.32	Detachable Panel Windows		Drag a panel out of the application to open it in its own window.
+
+Notable applications: Novelcrafter, Scrivener, Speare, Milanote, LivingWriter.
+
+16. Data Management, Versioning, and Portability
+#	Feature	Description
+16.1	Automatic Saving			Save manuscript changes automatically.
+16.2	Revision History			Maintain historical document versions. See also 10.8.
+16.3	Version Restoration			Restore previous content. See also 10.9.
+16.4	Document Snapshots			Preserve selected manuscript states. See also 10.10.
+16.5	Automatic Backups			Create project backups.
+16.6	Cloud Synchronization			Synchronize content across devices.
+16.7	Local Project Storage			Support locally stored writing projects.
+16.8	Project Import				Import existing writing projects. See also 1.15.
+16.9	Word Import				Import Microsoft Word documents.
+16.10	Markdown Import				Import Markdown documents.
+16.11	Plain Text Import			Import text documents.
+16.12	HTML Import				Import HTML content.
+16.13	EPUB Import				Import existing ebook content.
+16.14	Document Export				Export manuscripts and related content.
+16.15	Reusable Content Library		Reuse content between workspaces.
+16.16	Cross-Project References		Reference shared information across projects.
+16.17	Content Recovery			Recover deleted or modified content from available history.
+16.18	Private Project Sharing			Share selected content without making it public. See also 12.16-12.18 and section 20.
+16.19	Scrivener Import			Import Scrivener projects.
+16.20	Fountain Import/Export			Import and export Fountain screenplay files.
+16.21	Final Draft Import			Import Final Draft screenplay files.
+
+Notable applications: Scrivener, Novelcrafter, Chapterly, Speare, Milanote.
+
+20. Accounts, Security and Administration
+
+These features provide per-user security in both the desktop and Docker editions. Numbered 20 so that existing section numbers are unchanged.
+
+#	Feature	Description
+20.1	User Registration			Register with an email address, login name, and password.
+20.2	Login by Email or Login Name		Sign in using either identifier and a password.
+20.3	Email Verification			Confirm account email addresses when email is configured.
+20.4	Password Policy and Breach Check	Require strong passwords and reject known-compromised passwords.
+20.5	Validated Password Reset		Bot challenge, rate limits, and MFA step-up before a reset email is sent.
+20.6	Account Recovery Codes			Single-use codes for account recovery when email is not configured.
+20.7	MFA by Email Code			Multi-factor authentication using codes sent by email.
+20.8	MFA by Authenticator App		Multi-factor authentication using authenticator apps, enrolled by QR code.
+20.9	New-Device Verification			Require additional verification when signing in from an unrecognized device.
+20.10	Account Lockout and Rate Limiting	Protect accounts against repeated failed sign-in attempts.
+20.11	First-Run Setup Wizard			Create the administrator account and configure the installation.
+20.12	SMTP Settings				Optional email server configuration with test sending; may be skipped.
+20.13	Administrator User Management		Unlock, disable, and manage user accounts and registration mode.
+20.14	Security Audit Log			Record sign-ins, security changes, invitations, and permission changes.
+
+Delivered in Phase 1.8.
+
+17. Comparative Analysis: What Each Application Does Best
+
+The six products approach the writing process differently.
+
+Application	Primary Strength					Particularly Distinctive Capabilities
+LivingWriter	Integrated manuscript planning and writing		Visual planning boards, connected story elements, guided structures, screenplay formatting, AI assistance
+Novelcrafter	AI-assisted novel development and story intelligence	Codex, automatic entity tracking, character progressions, story matrix, configurable AI models
+Milanote	Visual brainstorming and creative planning		Infinite canvas, moodboards, mind maps, multimedia research, flexible visual organization
+Scrivener	Long-form manuscript organization and compilation	Binder, corkboard, outliner, Scrivenings, snapshots, metadata, powerful export
+Chapterly	End-to-end authoring and publishing			AI assistance, visual boards, real-time collaboration, cover design, typesetting, reader engagement, monetization
+Speare		Flexible writing and knowledge organization		Block-based editing, paragraph rearrangement, stacks, tables, bidirectional links, reusable content library
+
+Sources: Official product feature pages for LivingWriter, Novelcrafter, Milanote, Scrivener, Chapterly, and Speare.
+
+18. Recommended Feature Set for Your Novel Writing Application
+
+Based on your earlier goal of building a modern alternative to Scrivener, LivingWriter, Storyist, and Final Draft, the product is organized into the development phases below.
+
+These are recommendations, not claims that every listed feature exists in the reviewed products.
+
+Phase 1 is delivered in four sub-phases. A review is held at the end of Phase 0 and of each sub-phase; revisions are collected into Phase 1.8.
+
+Phase 0: Foundation
+
+Priority: Prerequisite
+
+Establish the shared architecture for the desktop and Docker editions.
+
+Catalog reconciliation
+Shared Blazor front-end for desktop (WebView2) and Docker hosting
+SQL Server data layer (LocalDB on desktop, SQL Server container in Docker)
+Image file store and search index
+Workspace shell with pinnable, slide-out, collapsible sidebars
+Movable and detachable panels
+Project dashboard with cover images
+Docker installer with YAML for TrueNAS SCALE and other Linux platforms
+
+Objective: Prove that one front-end and one codebase run in both editions.
+
+Phase 1.0: Critical Core
+
+Priority: Essential
+
+Build the elements every writing session depends on.
+
+Modern project dashboard
+Project and manuscript management
+Hierarchical manuscript organization
+Chapter and scene management
+Drag-and-drop manuscript reorganization
+Scene and chapter status and summaries
+Rich text editor with custom style sheets
+Split-screen editing
+Autosave
+Customizable workspace with left and right sidebars
+Movable and detachable sidebar panels
+Appearance themes
+
+Objective: Create a project, structure it, and write in it in both editions.
+
+Phase 1.2: Import, Export, Writing Modes, Research and Notes
+
+Priority: Essential
+
+Bring existing work in, get finished work out, and support focused writing.
+
+Word, Markdown, and plain text import
+Scrivener import
+DOCX and PDF export
+Distraction-free writing mode
+Typewriter and page view modes
+Research and notes management
+Chapter and scene notes
+
+Objective: Move manuscripts in and out of the application and keep research beside the writing.
+
+Phase 1.5: Story Foundations, Versioning and Productivity
+
+Priority: Essential
+
+Complete the core writing platform.
+
+Project and guided writing templates
+Traditional outlining
+Visual corkboard
+Character database
+Location database
+Story Bible
+Stash
+Comments
+Snapshots and revision history
+Writing goals and statistics
+Task management
+Search and navigation
+Automatic backups
+
+Objective: Deliver a complete, polished writing experience that competes with the core functionality of Scrivener.
+
+Phase 1.8: Identity, Security, Sharing and Revisions
+
+Priority: Essential
+
+Secure the application for multiple users and apply review revisions.
+
+User registration and login
+Multi-factor authentication by email or authenticator app
+Validated password reset and recovery codes
+Optional SMTP configuration
+Private and shared projects
+Email project invitations with view, annotate, and edit rights
+Revisions collected from earlier phase reviews
+
+Objective: Support multiple users with private and shared projects in both editions.
+
+Phase 2: Advanced Story Development
+
+Priority: High
+
+Introduce the features that distinguish modern novel-writing applications.
+
+Story Elements: characters, places, objects, plots, and themes
+Codex
+Infinite visual planning canvas
+Mind mapping
+Research board
+Advanced story outlining
+Plot and subplot tracking
+Narrative timeline
+Story matrix
+Character relationship mapping
+Character development arcs
+Automatic character mention tracking
+Connected Story Bible
+Bidirectional links
+Worldbuilding database
+Custom metadata
+Manuscript analysis
+Screenplay formatting
+Fountain and Final Draft import and export
+Speech-to-text dictation
+Optional AI writing assistant
+AI brainstorming
+AI outline generation
+AI manuscript analysis
+Configurable AI providers
+iOS support through the responsive web application
+
+Objective: Combine Novelcrafter's story intelligence with Milanote's visual creativity.
+
+Phase 3: Publishing and Professional Features
+
+Priority: Advanced
+
+Extend the application beyond drafting into production and publishing.
+
+Real-time collaboration
+Threaded editorial comments
+Suggested edits
+Advanced revision comparison
+Compile profiles
+Book cover designer
+Professional typesetting
+EPUB generation
+Print-ready PDF generation
+Book series management
+Shared worldbuilding across series
+Advanced writing analytics
+Native mobile applications (future; iOS served by responsive web)
+Cross-device synchronization
+Reader publishing portal
+Author profiles
+Reader engagement
+Subscription memberships
+Direct book sales
+Author revenue analytics
+
+Objective: Build an integrated authoring, editing, and publishing platform.
+
+19. Opportunities to Differentiate Your Application
+
+After comparing the six applications, I see five particularly promising areas for your product.
+
+1. A Truly Modern, Unified Interface
+
+Combine:
+
+Scrivener's manuscript organization
+Milanote's visual planning
+Novelcrafter's Story Bible
+Speare's flexible editing
+Chapterly's publishing workflow
+
+The important distinction is that these should feel like different views of the same underlying project, rather than disconnected tools.
+
+2. A Connected Story Knowledge Graph
+
+Develop a system in which characters, locations, events, objects, relationships, and scenes are interconnected.
+
+For example, selecting a character could reveal:
+
+Every scene containing that character
+Relationships with other characters
+Relevant locations
+Associated plotlines
+Character development over time
+Conflicting information requiring review
+
+Novelcrafter's Codex provides a strong starting point for this concept.
+
+3. AI That Understands the Entire Novel
+
+Rather than providing a generic AI chatbot, develop an assistant that can use:
+
+Manuscript content
+Story Bible information
+Character histories
+Scene summaries
+Plot outlines
+Narrative chronology
+Author-defined writing preferences
+
+This could support continuity checking, character development analysis, and targeted editorial suggestions.
+
+4. Multiple Views of the Same Story
+
+Allow writers to switch between:
+
+Manuscript view
+Outline view
+Corkboard view
+Timeline view
+Story matrix
+Mind map
+Character relationship view
+Research workspace
+
+Changes to story structure should remain synchronized wherever practical.
+
+5. An Integrated Writing-to-Publishing Workflow
+
+A writer should be able to move from:
+
+Idea → Planning → Drafting → Revision → Formatting → Publishing
+
+without repeatedly exporting and importing content between applications.
+
+Chapterly demonstrates much of this end-to-end approach.
+
+Final Recommendation
+
+For your application, I would use the following products as the primary design references:
+
+Product Component			Primary Inspiration
+Manuscript editor			Scrivener + Speare
+Project organization			Scrivener
+Visual planning				Milanote
+Story Bible				Novelcrafter
+Character management			Novelcrafter
+Plot management				Novelcrafter + LivingWriter
+AI functionality			Novelcrafter
+Research management			Milanote + Scrivener
+Collaboration				Chapterly
+Publishing				Chapterly + Scrivener
+
+Overall user experience	A new, modern interface combining these approaches
+One important product-design consideration
+
+The strongest opportunity is not necessarily having more features than the competition.
+
+It is making advanced writing capabilities accessible without forcing authors to learn a complicated interface.
+
+I would make that a foundational design principle.
+

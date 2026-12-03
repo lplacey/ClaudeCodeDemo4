@@ -1,0 +1,259 @@
+@page "/projects/new"
+@page "/projects/{Id:guid}"
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject Microsoft.Extensions.Options.IOptions<StorageOptions> StorageOptions
+
+<PageTitle>@(IsNew ? "New project" : input?.Title ?? "Project") · @AppInfo.Name</PageTitle>
+
+<div class="tf-page tf-page-narrow">
+    @if (notFound)
+    {
+        <h1>Project not found</h1>
+        <p>The project doesn't exist, or you don't have access to it.</p>
+        <a class="tf-btn" href="/">Back to projects</a>
+    }
+    else if (input is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        <h1>@(IsNew ? "New project" : "Project details")</h1>
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">
+                @error
+                @if (conflict)
+                {
+                    <button class="tf-btn tf-btn-small" @onclick="ReloadAsync">Reload</button>
+                }
+            </div>
+        }
+        @if (status is not null)
+        {
+            <div class="tf-alert tf-alert-ok" role="status">@status</div>
+        }
+
+        <div class="tf-edit-layout">
+            <EditForm Model="input" OnValidSubmit="SaveAsync" class="tf-form">
+                <DataAnnotationsValidator />
+                <fieldset disabled="@(!canEdit || busy)">
+                    <label>
+                        Title
+                        <InputText class="tf-input" @bind-Value="input.Title" />
+                        <ValidationMessage For="() => input.Title" />
+                    </label>
+                    <div class="tf-form-row">
+                        <label>
+                            Genre
+                            <InputText class="tf-input" @bind-Value="input.Genre" />
+                        </label>
+                        <label>
+                            Author / pen name
+                            <InputText class="tf-input" @bind-Value="input.Author" />
+                        </label>
+                    </div>
+                    <label>
+                        Description
+                        <InputTextArea class="tf-input" rows="5" @bind-Value="input.Description" />
+                    </label>
+                    <div class="tf-form-row">
+                        <label>
+                            Status
+                            <InputSelect class="tf-input" @bind-Value="input.Status">
+                                @foreach (var value in Enum.GetValues<ProjectStatus>())
+                                {
+                                    <option value="@value">@value</option>
+                                }
+                            </InputSelect>
+                        </label>
+                        <label class="tf-check">
+                            <InputCheckbox @bind-Value="input.IsFavorite" /> Favorite
+                        </label>
+                        <label class="tf-check">
+                            <InputCheckbox @bind-Value="input.IsArchived" /> Archived
+                        </label>
+                    </div>
+                    <div class="tf-form-actions">
+                        <button type="submit" class="tf-btn tf-btn-primary">@(IsNew ? "Create project" : "Save changes")</button>
+                        <a class="tf-btn" href="/">Cancel</a>
+                        @if (canManage)
+                        {
+                            @if (confirmDelete)
+                            {
+                                <button type="button" class="tf-btn tf-btn-danger" @onclick="DeleteAsync">Confirm delete</button>
+                                <button type="button" class="tf-btn" @onclick="() => confirmDelete = false">Keep</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="tf-btn tf-btn-danger-outline" @onclick="() => confirmDelete = true">Delete…</button>
+                            }
+                        }
+                    </div>
+                </fieldset>
+            </EditForm>
+
+            @if (!IsNew && details is not null)
+            {
+                <section class="tf-cover-editor">
+                    <h2>Cover image</h2>
+                    <div class="tf-cover tf-cover-large">
+                        @if (details.CoverMediaId is { } cover)
+                        {
+                            <img src="/media/@cover" alt="Cover of @details.Title" data-testid="cover-image" />
+                        }
+                        else
+                        {
+                            <span class="tf-cover-initial" aria-hidden="true">@(details.Title.Length > 0 ? details.Title[..1].ToUpperInvariant() : "?")</span>
+                        }
+                    </div>
+                    @if (canEdit)
+                    {
+                        <label class="tf-btn tf-file-btn">
+                            @(details.CoverMediaId is null ? "Upload cover" : "Replace cover")
+                            <InputFile accept="image/png,image/jpeg,image/gif,image/webp" OnChange="UploadCoverAsync" disabled="@busy" />
+                        </label>
+                        <p class="tf-muted">PNG, JPEG, GIF or WebP, up to @(StorageOptions.Value.MaxUploadBytes / (1024 * 1024)) MB.</p>
+                    }
+                </section>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private bool IsNew => Id is null;
+
+    private ProjectInput? input;
+    private ProjectDetails? details;
+    private WorkspaceSession? session;
+    private bool canEdit = true;
+    private bool canManage;
+    private bool notFound;
+    private bool busy;
+    private bool conflict;
+    private bool confirmDelete;
+    private string? error;
+    private string? status;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        session ??= await Sessions.GetAsync(CurrentUser.UserId);
+        error = status = null;
+        conflict = confirmDelete = notFound = false;
+        if (IsNew)
+        {
+            details = null;
+            input = new ProjectInput();
+            canEdit = true;
+            canManage = false;
+            return;
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        error = null;
+        conflict = false;
+        try
+        {
+            details = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(Id!.Value));
+            input = ProjectInput.From(details);
+            canEdit = ProjectPermissions.Allows(details.Role, details.Visibility, ProjectPermission.Edit);
+            canManage = ProjectPermissions.Allows(details.Role, details.Visibility, ProjectPermission.Manage);
+            if (session!.Context.ProjectId != details.Id || session.Context.ProjectTitle != details.Title)
+            {
+                session.SelectProject(details.Id, details.Title);
+            }
+        }
+        catch (NotFoundException)
+        {
+            notFound = true;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = status = null;
+        try
+        {
+            if (IsNew)
+            {
+                var id = await Runner.RunAsync<ProjectService, Guid>(s => s.CreateAsync(input!));
+                session!.NotifyProjectsChanged();
+                Navigation.NavigateTo($"/projects/{id}");
+                return;
+            }
+
+            await Runner.RunAsync<ProjectService>(s => s.UpdateAsync(Id!.Value, input!, details!.RowVersion));
+            await ReloadAsync();
+            session!.NotifyProjectsChanged();
+            status = "Saved.";
+        }
+        catch (ConcurrencyException ex)
+        {
+            error = ex.Message;
+            conflict = true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task UploadCoverAsync(InputFileChangeEventArgs e)
+    {
+        busy = true;
+        error = status = null;
+        try
+        {
+            var file = e.File;
+            await using var stream = file.OpenReadStream(StorageOptions.Value.MaxUploadBytes);
+            await Runner.RunAsync<ProjectService, Guid>(s => s.SetCoverAsync(Id!.Value, stream, file.Name));
+            await ReloadAsync();
+            session!.NotifyProjectsChanged();
+            status = "Cover updated.";
+        }
+        catch (IOException)
+        {
+            error = $"The file is larger than the {StorageOptions.Value.MaxUploadBytes / (1024 * 1024)} MB limit.";
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            await Runner.RunAsync<ProjectService>(s => s.DeleteAsync(Id!.Value));
+            session!.SelectProject(null, null);
+            session.NotifyProjectsChanged();
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex) when (ex is ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+}

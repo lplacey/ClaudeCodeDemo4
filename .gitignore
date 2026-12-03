@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+
+# Local data written by the web host during development
+**/App_Data/
+
+# Test results
+TestResults/
+*.trx
+
+# Docker-edition settings with secrets
+deploy/compose/.env
+
+# End-to-end tooling
+tests/e2e/node_modules/

@@ -1,0 +1,87 @@
+@inject PanelRegistry Registry
+
+@* The panel list element is always rendered (only hidden by CSS) so the drag-and-drop binding on it survives mode changes. *@
+<aside class="tf-sidebar tf-@DockName mode-@Layout.Sidebar(Dock).Mode.ToString().ToLowerInvariant() @(IsOpen ? "is-open" : "")"
+       style="--tf-width:@(Layout.Sidebar(Dock).Width)px"
+       @onmouseleave="() => { if (IsOpen && Mode != SidebarMode.Pinned) OnOpenChanged.InvokeAsync(false); }">
+    <nav class="tf-rail" aria-label="@Title panels">
+        <button class="tf-icon-btn" title="Pin @Title" aria-label="Pin @Title" @onclick="() => OnModeChanged.InvokeAsync(SidebarMode.Pinned)">@(Dock == PanelDock.Left ? "»" : "«")</button>
+        @foreach (var panel in panels)
+        {
+            var descriptor = Registry.Find(panel.PanelId)!;
+            <button class="tf-icon-btn" title="@descriptor.Title" aria-label="@descriptor.Title" @onclick="() => OpenSection(panel.PanelId)">@descriptor.Icon</button>
+        }
+    </nav>
+
+    <div class="tf-sidebar-body">
+        <header class="tf-sidebar-header">
+            <span class="tf-sidebar-title">@Title</span>
+            @if (Mode == SidebarMode.Pinned)
+            {
+                <button class="tf-icon-btn" title="Unpin: slide out over the editor" aria-label="Unpin @Title" @onclick="() => OnModeChanged.InvokeAsync(SidebarMode.SlideOut)">📌</button>
+            }
+            else
+            {
+                <button class="tf-icon-btn tf-unpinned" title="Pin: keep open beside the editor" aria-label="Pin @Title" @onclick="() => OnModeChanged.InvokeAsync(SidebarMode.Pinned)">📌</button>
+            }
+            @if (Mode != SidebarMode.Collapsed)
+            {
+                <button class="tf-icon-btn" title="Collapse to icons" aria-label="Collapse @Title" @onclick="() => OnModeChanged.InvokeAsync(SidebarMode.Collapsed)">@(Dock == PanelDock.Left ? "«" : "»")</button>
+            }
+        </header>
+
+        <div class="tf-panel-list" data-dock="@Dock">
+            @foreach (var panel in panels)
+            {
+                <PanelSection @key="panel.PanelId" Descriptor="Registry.Find(panel.PanelId)!" Collapsed="panel.Collapsed"
+                              OnToggle="collapsed => OnSectionToggled.InvokeAsync((panel.PanelId, collapsed))" />
+            }
+        </div>
+        @if (panels.Count == 0)
+        {
+            <p class="tf-empty-drop">Drag panels here.</p>
+        }
+    </div>
+
+    @if (Mode == SidebarMode.Pinned)
+    {
+        <div class="tf-resizer" data-dock="@Dock" title="Drag to resize"></div>
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired]
+    public PanelDock Dock { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public WorkspaceLayoutModel Layout { get; set; } = default!;
+
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnOpenChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<SidebarMode> OnModeChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<(string PanelId, bool Collapsed)> OnSectionToggled { get; set; }
+
+    private IReadOnlyList<PanelPlacement> panels = [];
+
+    private SidebarMode Mode => Layout.Sidebar(Dock).Mode;
+
+    private string DockName => Dock.ToString().ToLowerInvariant();
+
+    protected override void OnParametersSet() => panels = Layout.PanelsIn(Dock);
+
+    private async Task OpenSection(string panelId)
+    {
+        await OnSectionToggled.InvokeAsync((panelId, false));
+        await OnOpenChanged.InvokeAsync(true);
+    }
+}
