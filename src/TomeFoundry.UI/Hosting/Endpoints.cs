@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using TomeFoundry.Application;
 using TomeFoundry.Application.Abstractions;
+using TomeFoundry.Application.Manuscript;
 using TomeFoundry.Application.Media;
 using TomeFoundry.Infrastructure.Persistence;
 using TomeFoundry.UI.Workspace;
@@ -54,6 +55,40 @@ public static class Endpoints
             var session = await sessions.GetAsync(user.UserId);
             session.Update(layout => layout.Redock(panelId, bounds));
             return Results.NoContent();
+        });
+
+        // Last-chance save from the editor when a window closes with unsaved typing (fetch keepalive).
+        // The custom header can't be sent cross-site without CORS, which keeps other sites from posting here.
+        app.MapPost("/api/manuscript/{nodeId:guid}/content", async (Guid nodeId, HttpRequest request, ManuscriptService manuscript, CancellationToken ct) =>
+        {
+            if (request.Headers["X-TF-Save"] != "1")
+            {
+                return Results.BadRequest();
+            }
+
+            var body = await request.ReadFromJsonAsync<ContentUpdate>(ct);
+            if (body is null)
+            {
+                return Results.BadRequest();
+            }
+
+            try
+            {
+                await manuscript.SaveContentAsync(nodeId, body, ct);
+                return Results.NoContent();
+            }
+            catch (NotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (ForbiddenException)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+            catch (AppValidationException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
         });
 
         // PWA support so the cloud edition can be installed on iPhone/iPad (catalog 15.26).

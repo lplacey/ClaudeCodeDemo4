@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
+using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
+using TomeFoundry.Domain.Styles;
 using TomeFoundry.Domain.Workspace;
 
 namespace TomeFoundry.Application.Abstractions;
@@ -15,6 +18,14 @@ public interface IAppDbContext
     DbSet<MediaAsset> MediaAssets { get; }
 
     DbSet<WorkspaceLayout> WorkspaceLayouts { get; }
+
+    DbSet<ManuscriptNode> ManuscriptNodes { get; }
+
+    DbSet<ManuscriptContent> ManuscriptContents { get; }
+
+    DbSet<ProjectStyle> ProjectStyles { get; }
+
+    DbSet<UserPreferences> UserPreferences { get; }
 
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
 

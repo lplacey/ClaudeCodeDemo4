@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using TomeFoundry.Application.Preferences;
 using TomeFoundry.Application.Workspace;
 
 namespace TomeFoundry.UI.Workspace;
@@ -10,10 +11,21 @@ public enum WorkspaceChange
     Layout,
     Context,
     Projects,
+
+    /// <summary>The current project's manuscript tree, titles, statuses or word counts changed.</summary>
+    Manuscript,
+
+    /// <summary>The current project's style sheet changed.</summary>
+    Styles,
+
+    Preferences,
 }
 
-/// <summary>What the writer is working on. Shared by the main window and every detached panel window.</summary>
-public sealed record EditorContext(Guid? ProjectId, string? ProjectTitle, int OpenRequest)
+/// <summary>
+/// What the writer is working on: the project and, within it, the selected manuscript item.
+/// Shared by the main window and every detached panel window.
+/// </summary>
+public sealed record EditorContext(Guid? ProjectId, string? ProjectTitle, int OpenRequest, Guid? NodeId = null, string? NodeTitle = null)
 {
     public static readonly EditorContext Empty = new(null, null, 0);
 }
@@ -51,17 +63,19 @@ public sealed class WorkspaceSessionService(IServiceScopeFactory scopeFactory, P
     private async Task<WorkspaceSession> LoadAsync(Guid userId)
     {
         string? json = null;
+        var preferences = new EditorPreferences();
         try
         {
             using var scope = scopeFactory.CreateScope();
             json = await scope.ServiceProvider.GetRequiredService<WorkspaceLayoutStore>().LoadAsync(userId);
+            preferences = await scope.ServiceProvider.GetRequiredService<PreferencesService>().GetAsync(userId);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Could not load the workspace layout; using the default.");
+            logger.LogError(ex, "Could not load the workspace layout or preferences; using the defaults.");
         }
 
-        return new WorkspaceSession(userId, WorkspaceLayoutModel.Deserialize(json, registry), registry, SaveAsync);
+        return new WorkspaceSession(userId, WorkspaceLayoutModel.Deserialize(json, registry), registry, preferences, SaveAsync, SavePreferencesAsync);
     }
 
     private async Task SaveAsync(Guid userId, string json)
@@ -76,6 +90,19 @@ public sealed class WorkspaceSessionService(IServiceScopeFactory scopeFactory, P
             logger.LogError(ex, "Could not save the workspace layout.");
         }
     }
+
+    private async Task SavePreferencesAsync(Guid userId, EditorPreferences preferences)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<PreferencesService>().SaveAsync(userId, preferences);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not save preferences.");
+        }
+    }
 }
 
 public sealed class WorkspaceSession
@@ -86,17 +113,28 @@ public sealed class WorkspaceSession
     private readonly WorkspaceLayoutModel layout;
     private readonly PanelRegistry registry;
     private readonly Func<Guid, string, Task> save;
+    private readonly Func<Guid, EditorPreferences, Task> savePreferences;
     private readonly Timer saveTimer;
+    private EditorPreferences preferences;
     private bool savePending;
     private bool frozen;
 
-    internal WorkspaceSession(Guid userId, WorkspaceLayoutModel layout, PanelRegistry registry, Func<Guid, string, Task> save)
+    internal WorkspaceSession(
+        Guid userId, WorkspaceLayoutModel layout, PanelRegistry registry, EditorPreferences preferences,
+        Func<Guid, string, Task> save, Func<Guid, EditorPreferences, Task> savePreferences)
     {
         UserId = userId;
         this.layout = layout;
         this.registry = registry;
+        this.preferences = preferences;
         this.save = save;
+        this.savePreferences = savePreferences;
         saveTimer = new Timer(_ => _ = SavePendingAsync(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    internal WorkspaceSession(Guid userId, WorkspaceLayoutModel layout, PanelRegistry registry, Func<Guid, string, Task> save)
+        : this(userId, layout, registry, new EditorPreferences(), save, (_, _) => Task.CompletedTask)
+    {
     }
 
     /// <summary>Raised on any thread; Blazor subscribers must marshal with InvokeAsync.</summary>
@@ -105,6 +143,18 @@ public sealed class WorkspaceSession
     public Guid UserId { get; }
 
     public EditorContext Context { get; private set; } = EditorContext.Empty;
+
+    /// <summary>A copy of the user's preferences.</summary>
+    public EditorPreferences Preferences
+    {
+        get
+        {
+            lock (gate)
+            {
+                return preferences.Clone();
+            }
+        }
+    }
 
     /// <summary>A copy of the current layout that callers can render without holding the lock.</summary>
     public WorkspaceLayoutModel Snapshot()
@@ -137,17 +187,53 @@ public sealed class WorkspaceSession
         return changed;
     }
 
+    /// <summary>Selects a project. Selecting a different project clears the selected manuscript item.</summary>
     public void SelectProject(Guid? projectId, string? title, bool open = false)
     {
         lock (gate)
         {
-            Context = new EditorContext(projectId, title, open ? Context.OpenRequest + 1 : Context.OpenRequest);
+            var sameProject = Context.ProjectId == projectId;
+            Context = new EditorContext(
+                projectId, title, open ? Context.OpenRequest + 1 : Context.OpenRequest,
+                sameProject ? Context.NodeId : null, sameProject ? Context.NodeTitle : null);
+        }
+
+        Changed?.Invoke(WorkspaceChange.Context);
+    }
+
+    /// <summary>
+    /// Selects a manuscript item. With <paramref name="open"/> the main window opens it in the editor; without it,
+    /// panels just follow the selection (for example when the writer switches editor tabs).
+    /// </summary>
+    public void SelectNode(Guid projectId, Guid nodeId, string nodeTitle, bool open = false, string? projectTitle = null)
+    {
+        lock (gate)
+        {
+            var title = projectTitle ?? (Context.ProjectId == projectId ? Context.ProjectTitle : null);
+            Context = new EditorContext(projectId, title, open ? Context.OpenRequest + 1 : Context.OpenRequest, nodeId, nodeTitle);
         }
 
         Changed?.Invoke(WorkspaceChange.Context);
     }
 
     public void NotifyProjectsChanged() => Changed?.Invoke(WorkspaceChange.Projects);
+
+    public void NotifyManuscriptChanged() => Changed?.Invoke(WorkspaceChange.Manuscript);
+
+    public void NotifyStylesChanged() => Changed?.Invoke(WorkspaceChange.Styles);
+
+    /// <summary>Applies new preferences in every window and saves them.</summary>
+    public async Task UpdatePreferencesAsync(EditorPreferences updated)
+    {
+        var normalized = updated.Clone().Normalize();
+        lock (gate)
+        {
+            preferences = normalized;
+        }
+
+        Changed?.Invoke(WorkspaceChange.Preferences);
+        await savePreferences(UserId, normalized.Clone());
+    }
 
     internal async Task FlushAndFreezeAsync()
     {

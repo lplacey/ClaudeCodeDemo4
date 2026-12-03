@@ -1,0 +1,184 @@
+@using TomeFoundry.Application.Styles
+@using TomeFoundry.Domain.Styles
+@inject ServiceRunner Runner
+
+@* Edit the project's named paragraph and character styles (catalog 2.35). *@
+<div class="tf-dialog-backdrop" @onclick="OnClose">
+    <div class="tf-dialog tf-dialog-wide" role="dialog" aria-modal="true" aria-label="Style sheet" @onclick:stopPropagation="true">
+        <header class="tf-dialog-header">
+            <h2>Style sheet</h2>
+            <button class="tf-icon-btn" aria-label="Close" @onclick="OnClose">✕</button>
+        </header>
+        <div class="tf-style-editor">
+            <nav class="tf-style-list" aria-label="Styles">
+                @foreach (var kind in new[] { StyleKind.Paragraph, StyleKind.Character })
+                {
+                    <h3>@(kind == StyleKind.Paragraph ? "Paragraph styles" : "Character styles")</h3>
+                    @foreach (var style in Styles.Where(s => s.Kind == kind))
+                    {
+                        <button class="tf-style-item @(style.Id == editingId ? "is-selected" : "")" @onclick="() => Edit(style)">@style.Name</button>
+                    }
+                    @if (!ReadOnly)
+                    {
+                        <button class="tf-btn tf-btn-small" @onclick="() => New(kind)">+ New @(kind == StyleKind.Paragraph ? "paragraph" : "character") style</button>
+                    }
+                }
+            </nav>
+
+            @if (input is null)
+            {
+                <p class="tf-muted">Choose a style to edit, or create a new one.</p>
+            }
+            else
+            {
+                <EditForm Model="input" OnValidSubmit="SaveAsync" class="tf-form tf-style-form">
+                    <DataAnnotationsValidator />
+                    @if (error is not null)
+                    {
+                        <div class="tf-alert tf-alert-error" role="alert">@error</div>
+                    }
+                    <fieldset disabled="@ReadOnly">
+                        <label>Name <InputText class="tf-input" @bind-Value="input.Name" /></label>
+                        <div class="tf-form-row">
+                            <label>
+                                Font
+                                <InputSelect class="tf-input" @bind-Value="input.FontKey">
+                                    <option value="">Same as text</option>
+                                    @foreach (var font in FontCatalog.All)
+                                    {
+                                        <option value="@font.Key">@font.Name</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <label>Size (pt) <InputNumber class="tf-input" @bind-Value="input.FontSizePt" /></label>
+                            <label>Colour <InputText class="tf-input" placeholder="#333333" @bind-Value="input.Color" /></label>
+                        </div>
+                        <div class="tf-form-row">
+                            <label class="tf-check"><InputCheckbox @bind-Value="input.Bold" /> Bold</label>
+                            <label class="tf-check"><InputCheckbox @bind-Value="input.Italic" /> Italic</label>
+                            <label class="tf-check"><InputCheckbox @bind-Value="input.Underline" /> Underline</label>
+                            <label class="tf-check"><InputCheckbox @bind-Value="input.SmallCaps" /> Small caps</label>
+                        </div>
+                        @if (input.Kind == StyleKind.Paragraph)
+                        {
+                            <div class="tf-form-row">
+                                <label>
+                                    Alignment
+                                    <InputSelect class="tf-input" @bind-Value="input.Alignment">
+                                        <option value="">Same as text</option>
+                                        @foreach (var a in Enum.GetValues<TextAlignment>())
+                                        {
+                                            <option value="@a">@a</option>
+                                        }
+                                    </InputSelect>
+                                </label>
+                                <label>Line spacing <InputNumber class="tf-input" step="0.1" @bind-Value="input.LineHeight" /></label>
+                                <label>First-line indent (em) <InputNumber class="tf-input" step="0.25" @bind-Value="input.FirstLineIndentEm" /></label>
+                            </div>
+                            <div class="tf-form-row">
+                                <label>Left indent (em) <InputNumber class="tf-input" step="0.25" @bind-Value="input.IndentEm" /></label>
+                                <label>Space before (em) <InputNumber class="tf-input" step="0.25" @bind-Value="input.SpaceBeforeEm" /></label>
+                                <label>Space after (em) <InputNumber class="tf-input" step="0.25" @bind-Value="input.SpaceAfterEm" /></label>
+                            </div>
+                        }
+                        <ValidationSummary />
+                        <div class="tf-style-preview tf-prose">
+                            <style>@PreviewCss</style>
+                            @if (input.Kind == StyleKind.Paragraph)
+                            {
+                                <p data-style="preview">The lighthouse stood at the edge of the world, and every night its keeper climbed the hundred steps.</p>
+                            }
+                            else
+                            {
+                                <p>Every night its keeper climbed <span data-cstyle="preview">the hundred steps</span> to light the lamp.</p>
+                            }
+                        </div>
+                        <div class="tf-form-actions">
+                            <button type="submit" class="tf-btn tf-btn-primary">Save style</button>
+                            @if (editingId is not null)
+                            {
+                                <button type="button" class="tf-btn tf-btn-danger-outline" @onclick="DeleteAsync">Delete style</button>
+                            }
+                        </div>
+                    </fieldset>
+                </EditForm>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ProjectId { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<StyleModel> Styles { get; set; } = [];
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private StyleInput? input;
+    private Guid? editingId;
+    private string? error;
+
+    /// <summary>The style being edited, rendered with the same CSS builder the editor uses.</summary>
+    private string PreviewCss => input is null ? "" : Appearance.StyleSheetCss(
+    [
+        new StyleModel(Guid.Empty, input.Name, input.Kind, 0, input.FontKey, input.FontSizePt, input.Bold, input.Italic, input.Underline,
+            input.SmallCaps, input.Color, input.Alignment, input.LineHeight, input.SpaceBeforeEm, input.SpaceAfterEm, input.FirstLineIndentEm, input.IndentEm),
+    ]).Replace(Guid.Empty.ToString("D"), "preview");
+
+    private void Edit(StyleModel style)
+    {
+        editingId = style.Id;
+        input = StyleInput.From(style);
+        error = null;
+    }
+
+    private void New(StyleKind kind)
+    {
+        editingId = null;
+        input = new StyleInput { Kind = kind, Name = kind == StyleKind.Paragraph ? "New paragraph style" : "New character style" };
+        error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            editingId = await Runner.RunAsync<StyleService, Guid>(s => s.SaveAsync(ProjectId, editingId, input!));
+            error = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (editingId is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            await Runner.RunAsync<StyleService>(s => s.DeleteAsync(ProjectId, id));
+            editingId = null;
+            input = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+}

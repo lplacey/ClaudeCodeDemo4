@@ -3,6 +3,7 @@
 @inject ICurrentUser CurrentUser
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject CircuitConnection Connection
 
 @if (layout is null)
 {
@@ -20,6 +21,8 @@ else
             }
             <span class="tf-spacer"></span>
             <a class="tf-btn tf-btn-primary tf-new-project" href="/projects/new">New project</a>
+            <button class="tf-icon-btn" title="@ThemeTitle" aria-label="@ThemeTitle" data-testid="theme-toggle" @onclick="CycleThemeAsync">@ThemeGlyph</button>
+            <a class="tf-icon-btn" href="/settings" title="Settings" aria-label="Settings">⚙</a>
             <button class="tf-icon-btn tf-mobile-only" title="Details" aria-label="Toggle details" @onclick="() => ToggleOpen(PanelDock.Right)">☷</button>
         </header>
 
@@ -58,6 +61,28 @@ else
     private IJSObjectReference? module;
     private DotNetObjectReference<WorkspaceShell>? selfRef;
     private bool jsReady;
+
+    private string ThemeGlyph => session?.Preferences.Theme switch { TomeFoundry.Application.Preferences.AppTheme.Light => "☀", TomeFoundry.Application.Preferences.AppTheme.Dark => "☾", _ => "◐" };
+
+    private string ThemeTitle => session?.Preferences.Theme switch
+    {
+        TomeFoundry.Application.Preferences.AppTheme.Light => "Theme: light (click for dark)",
+        TomeFoundry.Application.Preferences.AppTheme.Dark => "Theme: dark (click to match the system)",
+        _ => "Theme: matches the system (click for light)",
+    };
+
+    /// <summary>System → Light → Dark → System (catalog 15.13, 15.14).</summary>
+    private async Task CycleThemeAsync()
+    {
+        var prefs = session!.Preferences;
+        prefs.Theme = prefs.Theme switch
+        {
+            TomeFoundry.Application.Preferences.AppTheme.System => TomeFoundry.Application.Preferences.AppTheme.Light,
+            TomeFoundry.Application.Preferences.AppTheme.Light => TomeFoundry.Application.Preferences.AppTheme.Dark,
+            _ => TomeFoundry.Application.Preferences.AppTheme.System,
+        };
+        await session.UpdatePreferencesAsync(prefs);
+    }
 
     private string ShellClasses =>
         $"left-{layout!.Left.Mode.ToString().ToLowerInvariant()} right-{layout.Right.Mode.ToString().ToLowerInvariant()}";
@@ -193,6 +218,10 @@ else
         {
             layout = session!.Snapshot();
         }
+        else if (change is not (WorkspaceChange.Context or WorkspaceChange.Preferences))
+        {
+            return;
+        }
         else if (change == WorkspaceChange.Context)
         {
             context = session!.Context;
@@ -200,9 +229,9 @@ else
             {
                 seenOpenRequest = context.OpenRequest;
                 CloseOverlays();
-                if (context.ProjectId is { } id)
+                if (context.ProjectId is { } id && Connection.IsConnected)
                 {
-                    Navigation.NavigateTo($"/projects/{id}");
+                    Navigation.NavigateTo(context.NodeId is { } node ? $"/projects/{id}/write?doc={node}" : $"/projects/{id}/write");
                 }
             }
         }

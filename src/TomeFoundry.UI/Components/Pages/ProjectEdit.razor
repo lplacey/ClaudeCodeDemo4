@@ -191,7 +191,7 @@
             {
                 var id = await Runner.RunAsync<ProjectService, Guid>(s => s.CreateAsync(input!));
                 session!.NotifyProjectsChanged();
-                Navigation.NavigateTo($"/projects/{id}");
+                Navigation.NavigateTo($"/projects/{id}/write");
                 return;
             }
 

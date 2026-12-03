@@ -27,6 +27,151 @@ public sealed class SidebarSettings
     public int Width { get; set; } = 300;
 }
 
+/// <summary>
+/// The editor layout for one project: open documents (tabs), the active one, an optional second document shown
+/// side by side (split screen, catalog 2.19), and an optional continuous view of a section (catalog 2.21).
+/// </summary>
+public sealed class ProjectEditorState
+{
+    public const int MaxOpenDocuments = 12;
+
+    public List<Guid> Open { get; set; } = [];
+
+    public Guid? Active { get; set; }
+
+    public bool Split { get; set; }
+
+    public Guid? Secondary { get; set; }
+
+    /// <summary>When set, the main pane shows this item and everything beneath it as one continuous document.</summary>
+    public Guid? Continuous { get; set; }
+
+    /// <summary>Opens a document as a tab and makes it the active (or the split pane's) document.</summary>
+    public bool OpenDocument(Guid nodeId, bool inSecondary = false)
+    {
+        var before = Fingerprint();
+        if (!Open.Contains(nodeId))
+        {
+            Open.Add(nodeId);
+        }
+
+        if (inSecondary && Split)
+        {
+            Secondary = nodeId;
+            if (Active == nodeId)
+            {
+                Active = Open.FirstOrDefault(id => id != nodeId) is var other && other != Guid.Empty ? other : null;
+            }
+        }
+        else
+        {
+            Active = nodeId;
+            Continuous = null;
+            if (Secondary == nodeId)
+            {
+                Secondary = null;
+            }
+        }
+
+        Normalize();
+        return before != Fingerprint();
+    }
+
+    public bool CloseDocument(Guid nodeId)
+    {
+        var before = Fingerprint();
+        var index = Open.IndexOf(nodeId);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        Open.RemoveAt(index);
+        if (Active == nodeId)
+        {
+            Active = Open.Count == 0 ? null : Open[Math.Min(index, Open.Count - 1)];
+        }
+
+        if (Secondary == nodeId)
+        {
+            Secondary = null;
+        }
+
+        Normalize();
+        return before != Fingerprint();
+    }
+
+    public bool SetSplit(bool split)
+    {
+        var before = Fingerprint();
+        Split = split;
+        Normalize();
+        return before != Fingerprint();
+    }
+
+    public bool SetContinuous(Guid? nodeId)
+    {
+        var before = Fingerprint();
+        Continuous = nodeId;
+        return before != Fingerprint();
+    }
+
+    /// <summary>Drops documents that no longer exist (deleted or merged away).</summary>
+    public bool Prune(IReadOnlySet<Guid> existing)
+    {
+        var before = Fingerprint();
+        Open.RemoveAll(id => !existing.Contains(id));
+        if (Active is { } a && !existing.Contains(a))
+        {
+            Active = Open.FirstOrDefault() is var first && first != Guid.Empty ? first : null;
+        }
+
+        if (Secondary is { } s && !existing.Contains(s))
+        {
+            Secondary = null;
+        }
+
+        if (Continuous is { } c && !existing.Contains(c))
+        {
+            Continuous = null;
+        }
+
+        Normalize();
+        return before != Fingerprint();
+    }
+
+    internal void Normalize()
+    {
+        Open = (Open ?? []).Distinct().ToList();
+        while (Open.Count > MaxOpenDocuments)
+        {
+            var drop = Open.First(id => id != Active && id != Secondary);
+            Open.Remove(drop);
+        }
+
+        if (Active is { } a && !Open.Contains(a))
+        {
+            Open.Add(a);
+        }
+
+        if (!Split)
+        {
+            Secondary = null;
+        }
+        else if (Secondary is { } s && !Open.Contains(s))
+        {
+            Open.Add(s);
+        }
+
+        if (Secondary is not null && Secondary == Active)
+        {
+            Secondary = null;
+        }
+    }
+
+    private string Fingerprint() => $"{string.Join(',', Open)}|{Active}|{Split}|{Secondary}|{Continuous}";
+}
+
 public sealed class PanelPlacement
 {
     public string PanelId { get; set; } = "";
@@ -66,6 +211,9 @@ public sealed class WorkspaceLayoutModel
 
     public List<PanelPlacement> Panels { get; set; } = [];
 
+    /// <summary>Open documents and editor layout per project, keyed by project id.</summary>
+    public Dictionary<Guid, ProjectEditorState> Editors { get; set; } = [];
+
     public static WorkspaceLayoutModel CreateDefault(PanelRegistry registry)
     {
         var model = new WorkspaceLayoutModel();
@@ -96,6 +244,18 @@ public sealed class WorkspaceLayoutModel
     public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
 
     public WorkspaceLayoutModel Clone(PanelRegistry registry) => Deserialize(Serialize(), registry);
+
+    /// <summary>The editor state for a project, created on first use.</summary>
+    public ProjectEditorState EditorState(Guid projectId)
+    {
+        if (!Editors.TryGetValue(projectId, out var state))
+        {
+            state = new ProjectEditorState();
+            Editors[projectId] = state;
+        }
+
+        return state;
+    }
 
     public SidebarSettings Sidebar(PanelDock dock) => dock == PanelDock.Right ? Right : Left;
 
@@ -220,6 +380,12 @@ public sealed class WorkspaceLayoutModel
     /// <summary>Drops unknown or duplicate panels, adds newly registered ones in their default sidebar, and fixes ordering.</summary>
     public void Normalize(PanelRegistry registry)
     {
+        Editors ??= [];
+        foreach (var state in Editors.Values)
+        {
+            state.Normalize();
+        }
+
         Left ??= new SidebarSettings();
         Right ??= new SidebarSettings();
         Left.Width = Math.Clamp(Left.Width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);

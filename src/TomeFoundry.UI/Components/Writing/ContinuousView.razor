@@ -1,0 +1,89 @@
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@inject ServiceRunner Runner
+
+@* A section and everything beneath it shown as one continuous document (catalog 2.21, 3.22). Each item keeps its own editor and saves independently. *@
+@if (documents is null)
+{
+    <p class="tf-muted tf-page-sheet">Loading…</p>
+}
+else if (documents.Count == 0)
+{
+    <p class="tf-muted tf-page-sheet">There's nothing to show here yet.</p>
+}
+else
+{
+    <div class="tf-page-sheet tf-continuous">
+        @foreach (var doc in documents)
+        {
+            <article class="tf-continuous-doc" @key="doc.NodeId" style="--tf-doc-depth:@doc.Depth">
+                <header class="tf-continuous-title" title="@doc.NodeType">@doc.Title</header>
+                <DocumentEditor NodeId="doc.NodeId" ReadOnly="ReadOnly" IsActive="doc.NodeId == ActiveNodeId"
+                                Placeholder="@($"Write {doc.Title}…")"
+                                OnFocused="ed => OnFocused.InvokeAsync((doc.NodeId, ed))"
+                                OnSelectionChanged="OnSelectionChanged" OnStatsChanged="OnStatsChanged" OnSaveStatusChanged="OnSaveStatusChanged" />
+            </article>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid RootNodeId { get; set; }
+
+    [Parameter]
+    public Guid? ActiveNodeId { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid NodeId, DocumentEditor Editor)> OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<EditorSelectionState> OnSelectionChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<DocumentStats> OnStatsChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<SaveStatus> OnSaveStatusChanged { get; set; }
+
+    private IReadOnlyList<NodeContent>? documents;
+    private Guid loadedRoot;
+    private string structureKey = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (RootNodeId != loadedRoot)
+        {
+            loadedRoot = RootNodeId;
+            await ReloadAsync();
+        }
+    }
+
+    /// <summary>Reloads when items were added, removed or reordered under the root (editors for unchanged items are kept).</summary>
+    public async Task ReloadIfStructureChangedAsync(ManuscriptTree tree)
+    {
+        var key = string.Join(',', tree.Subtree(RootNodeId).Where(n => !n.NodeType.IsContainer()).Select(n => $"{n.Id}:{n.Title}"));
+        if (key != structureKey)
+        {
+            await ReloadAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            documents = await Runner.RunAsync<ManuscriptService, IReadOnlyList<NodeContent>>(s => s.GetDocumentsAsync(RootNodeId));
+            structureKey = string.Join(',', documents.Select(d => $"{d.NodeId}:{d.Title}"));
+        }
+        catch (NotFoundException)
+        {
+            documents = [];
+            structureKey = "";
+        }
+    }
+}

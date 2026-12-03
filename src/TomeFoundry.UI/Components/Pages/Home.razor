@@ -40,7 +40,7 @@
             @foreach (var project in projects)
             {
                 <article class="tf-project-card @(project.IsArchived ? "is-archived" : "")" @key="project.Id">
-                    <a class="tf-cover" href="/projects/@project.Id" aria-label="Open @project.Title">
+                    <a class="tf-cover" href="/projects/@project.Id/write" aria-label="Open @project.Title">
                         @if (project.CoverMediaId is { } cover)
                         {
                             <img src="/media/@cover" alt="" loading="lazy" />
@@ -51,13 +51,14 @@
                         }
                     </a>
                     <div class="tf-card-body">
-                        <h2><a href="/projects/@project.Id">@project.Title</a></h2>
+                        <h2><a href="/projects/@project.Id/write">@project.Title</a></h2>
                         <p class="tf-muted">@string.Join(" · ", new[] { project.Genre, project.Author }.Where(s => !string.IsNullOrEmpty(s)))</p>
                         <span class="tf-badge">@project.Status</span>
                         @if (project.IsArchived)
                         {
                             <span class="tf-badge">Archived</span>
                         }
+                        <a class="tf-card-details" href="/projects/@project.Id" title="Project details">Details</a>
                         @if (project.Role != ProjectRole.Owner)
                         {
                             <span class="tf-badge">@project.Role</span>

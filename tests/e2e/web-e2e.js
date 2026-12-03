@@ -11,6 +11,21 @@ function check(name, ok, detail = '') {
   results.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
 }
+// Drags with the mouse at on-screen positions. Playwright's dragAndDrop scrolls each element into view, which can scroll a
+// tall sidebar between the press and the first move; browsers then don't start a drag. A user doesn't scroll mid-press.
+// SortableJS ignores a press on a panel that is still animating (150 ms) after the previous drop, so let that settle first.
+async function mouseDrag(page, sourceSel, targetSel, targetY) {
+  await page.waitForTimeout(400);
+  await page.$$eval('.tf-sidebar-body', bodies => bodies.forEach(b => { b.scrollTop = 0; }));
+  const s = await (await page.$(sourceSel)).boundingBox();
+  const tBox = await (await page.$(targetSel)).boundingBox();
+  await page.mouse.move(s.x + 60, s.y + s.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(s.x + 64, s.y + s.height / 2 + 4, { steps: 2 });
+  await page.mouse.move(tBox.x + 60, tBox.y + (targetY ?? tBox.height / 2), { steps: 10 });
+  await page.mouse.up();
+}
+
 const ids = async (page, side) =>
   page.$$eval(`.tf-${side} .tf-panel-list > .tf-panel`, els => els.map(e => e.dataset.panelId));
 
@@ -43,8 +58,11 @@ const ids = async (page, side) =>
     await page.fill('.tf-form label:has-text("Genre") input', 'Gothic mystery');
     await page.fill('.tf-form textarea', 'A keeper on the Cornish coast hides a smuggler.');
     await page.click('button:has-text("Create project")');
-    await page.waitForURL(/\/projects\/[0-9a-f-]{36}$/);
-    const projectId = page.url().split('/').pop();
+    // New projects open in the writing view (Phase 1.0); the cover and details live on the project page.
+    await page.waitForURL(/\/projects\/[0-9a-f-]{36}\/write/);
+    const projectId = page.url().split('/projects/')[1].split('/')[0];
+    await page.goto(`${baseUrl}/projects/${projectId}`);
+    await page.waitForSelector('.tf-form');
     check('project created', true, projectId);
     await page.waitForSelector(`.tf-context:has-text("${title}")`);
     check('top bar shows current project', true);
@@ -136,17 +154,24 @@ const ids = async (page, side) =>
 
     // ---- reorder within a sidebar (regression: a moved panel used to snap back unless it was the last one) ----
     const original = await ids(page, 'left');
-    await page.dragAndDrop('.tf-left [data-panel-id=scenes] .tf-panel-header', '.tf-left [data-panel-id=chapters] .tf-panel-header', { targetPosition: { x: 60, y: 4 } });
-    await page.waitForTimeout(600);
+    // The re-render after a drop is quick, but the drag itself may be processed late (e.g. while a sidebar animation finishes).
+    const waitLeft = async test => {
+      for (let i = 0; i < 50 && !test(await ids(page, 'left')); i++) {
+        await page.waitForTimeout(100);
+      }
+    };
+    await mouseDrag(page, '.tf-left [data-panel-id=scenes] .tf-panel-header', '.tf-left [data-panel-id=chapters] .tf-panel-header', 4);
+    await waitLeft(o => o.indexOf('scenes') === o.indexOf('chapters') - 1);
     const movedUp = await ids(page, 'left');
     check('reorder: Scenes moved above Chapters stays there', movedUp.indexOf('scenes') === movedUp.indexOf('chapters') - 1, movedUp.join(','));
-    const chaptersBox = await (await page.$('.tf-left [data-panel-id=chapters] .tf-panel-header')).boundingBox();
-    await page.dragAndDrop('.tf-left [data-panel-id=scenes] .tf-panel-header', '.tf-left [data-panel-id=chapters] .tf-panel-header', { targetPosition: { x: 60, y: Math.round(chaptersBox.height) - 2 } });
-    await page.waitForTimeout(600);
+    // Restore the order by moving Chapters back up onto the Scenes header. (A scripted drag *down* over a tall panel is
+    // inherently ambiguous: the panels swap under the moving pointer, so where it stops decides the result.)
+    await mouseDrag(page, '.tf-left [data-panel-id=chapters] .tf-panel-header', '.tf-left [data-panel-id=scenes] .tf-panel-header', 4);
+    await waitLeft(o => JSON.stringify(o) === JSON.stringify(original));
     const movedBack = await ids(page, 'left');
-    check('reorder: Scenes moved back down stays there', JSON.stringify(movedBack) === JSON.stringify(original), movedBack.join(','));
-    await page.dragAndDrop('.tf-left [data-panel-id=project-explorer] .tf-panel-header', '.tf-left [data-panel-id=characters] .tf-panel-header', { targetPosition: { x: 60, y: 4 } });
-    await page.waitForTimeout(600);
+    check('reorder: Chapters moved back above Scenes stays there', JSON.stringify(movedBack) === JSON.stringify(original), movedBack.join(','));
+    await mouseDrag(page, '.tf-left [data-panel-id=project-explorer] .tf-panel-header', '.tf-left [data-panel-id=characters] .tf-panel-header', 4);
+    await waitLeft(o => o[0] !== 'project-explorer');
     const firstMoved = await ids(page, 'left');
     const reloadCheck = await context.newPage();
     await reloadCheck.goto(baseUrl + '/');
@@ -156,9 +181,12 @@ const ids = async (page, side) =>
     await reloadCheck.close();
     check('reorder: screen order matches the saved layout', firstMoved[0] !== 'project-explorer' && JSON.stringify(firstMoved) === JSON.stringify(serverOrder),
       `screen=${firstMoved.join(',')} saved=${serverOrder.join(',')}`);
-    // put Project Explorer back on top for the remaining checks
-    await page.dragAndDrop('.tf-left [data-panel-id=project-explorer] .tf-panel-header', '.tf-left .tf-panel-list > .tf-panel:first-child .tf-panel-header', { targetPosition: { x: 60, y: 4 } });
-    await page.waitForTimeout(600);
+    // Put Project Explorer back on top for the remaining checks. This is setup rather than a check; a simulated drag
+    // onto the very top edge of a list is occasionally missed, so retry a couple of times.
+    for (let attempt = 0; attempt < 3 && (await ids(page, 'left'))[0] !== 'project-explorer'; attempt++) {
+      await mouseDrag(page, '.tf-left [data-panel-id=project-explorer] .tf-panel-header', '.tf-left .tf-panel-list > .tf-panel:first-child .tf-panel-header', 4);
+      await waitLeft(o => o[0] === 'project-explorer');
+    }
     check('reorder: Project Explorer returned to the top', JSON.stringify(await ids(page, 'left')) === JSON.stringify(original), (await ids(page, 'left')).join(','));
 
     // ---- styling: no separator lines between sidebar items; regular cursor on panel headers ----
@@ -193,7 +221,7 @@ const ids = async (page, side) =>
     ]);
     await detailsWin.waitForSelector('.tf-panel-window-header h1:has-text("Scene Details")');
     await page.click(`.tf-left [data-panel-id=project-explorer] .tf-explorer-item:has-text("${title}")`);
-    await page.waitForURL(`**/projects/${projectId}`);
+    await page.waitForURL(new RegExp(`/projects/${projectId}/write`));
     await detailsWin.waitForSelector(`[data-testid=scene-details-project]:has-text("${title}")`, { timeout: 10000 });
     check('detached Scene Details follows the project selected in the main window', true);
     await detailsWin.screenshot({ path: path.join(shotDir, '05-detached-scene-details.png') });
@@ -206,7 +234,7 @@ const ids = async (page, side) =>
       page.click('.tf-left [data-panel-id=project-explorer] [data-tf-popout]'),
     ]);
     await explorerWin.click(`.tf-explorer-item:has-text("${title}")`);
-    await page.waitForURL(`**/projects/${projectId}`, { timeout: 10000 });
+    await page.waitForURL(new RegExp(`/projects/${projectId}/write`), { timeout: 10000 });
     check('opening a project from a detached explorer navigates the main window', true);
     await explorerWin.click('button:has-text("Dock back")');
     await page.waitForSelector('.tf-left [data-panel-id=project-explorer]');

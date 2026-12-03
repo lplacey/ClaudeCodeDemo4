@@ -1,0 +1,462 @@
+@inherits PanelBase
+@implements IAsyncDisposable
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+
+@* The manuscript tree (catalog 3.1–3.7, 3.23, 3.24): drag items to reorder or move them; click to open. *@
+<div class="tf-tree-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its manuscript.</p>
+    }
+    else if (tree is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        @if (canEdit)
+        {
+            <div class="tf-tree-toolbar">
+                <button class="tf-btn tf-btn-small" title="Add a chapter after the selected one" @onclick="() => AddAsync(ManuscriptNodeType.Chapter)">+ Chapter</button>
+                <button class="tf-btn tf-btn-small" title="Add a scene to the selected chapter" @onclick="() => AddAsync(ManuscriptNodeType.Scene)">+ Scene</button>
+                <button class="tf-icon-btn" title="More…" aria-label="More add options" aria-expanded="@addMenuOpen" @onclick="() => addMenuOpen = !addMenuOpen">⋯</button>
+                @if (addMenuOpen)
+                {
+                    <div class="tf-menu tf-menu-toolbar" role="menu">
+                        <button role="menuitem" @onclick="() => AddAsync(ManuscriptNodeType.Part)">Part</button>
+                        <button role="menuitem" @onclick="() => AddAsync(ManuscriptNodeType.Folder)">Folder</button>
+                        <div class="tf-menu-label">Front matter page</div>
+                        @foreach (var pageTitle in ManuscriptRules.FrontMatterPages)
+                        {
+                            <button role="menuitem" @onclick="() => AddPageAsync(ManuscriptNodeType.FrontMatter, pageTitle)">@pageTitle</button>
+                        }
+                        <div class="tf-menu-label">Back matter page</div>
+                        @foreach (var pageTitle in ManuscriptRules.BackMatterPages)
+                        {
+                            <button role="menuitem" @onclick="() => AddPageAsync(ManuscriptNodeType.BackMatter, pageTitle)">@pageTitle</button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        @if (tree.Nodes.Any(n => n.IsFavorite))
+        {
+            <div class="tf-tree-favorites" aria-label="Favorites">
+                <div class="tf-tree-group-label">★ Favorites</div>
+                @foreach (var fav in tree.Nodes.Where(n => n.IsFavorite))
+                {
+                    <button class="tf-tree-fav @(fav.Id == selectedId ? "is-selected" : "")" @onclick="() => Open(fav)">
+                        <span aria-hidden="true">@NodeIcons.For(fav.NodeType)</span> @fav.Title
+                    </button>
+                }
+            </div>
+        }
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        <div class="tf-tree" @ref="treeRoot" data-testid="manuscript-tree">
+            @foreach (var section in tree.Nodes.Where(n => n.Depth == 0))
+            {
+                @Item(section)
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private Guid? projectId;
+    private ManuscriptTree? tree;
+    private WorkspaceSession? session;
+    private Guid? selectedId;
+    private bool canEdit;
+    private bool addMenuOpen;
+    private Guid? menuFor;
+    private Guid? renaming;
+    private string renameText = "";
+    private string? error;
+    private readonly HashSet<Guid> collapsed = [];
+    private ElementReference treeRoot;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ManuscriptPanel>? self;
+
+    private RenderFragment Item(NodeSummary node) => __builder =>
+    {
+        var children = tree!.ChildrenOf(node.Id).ToList();
+        var isSection = node.NodeType.IsContainer();
+        var isCollapsed = collapsed.Contains(node.Id);
+        <div class="tf-tree-item @(isSection ? "tf-tree-section" : "")" data-node-id="@node.Id" @key="node.Id">
+            <div class="tf-tree-row @(node.Id == selectedId ? "is-selected" : "")" style="--tf-depth:@node.Depth"
+                 @onclick="() => Open(node)" title="@TooltipFor(node)">
+                @if (!node.NodeType.IsLeaf() && children.Count > 0)
+                {
+                    <button class="tf-tree-caret" aria-label="@(isCollapsed ? "Expand" : "Collapse")" aria-expanded="@(!isCollapsed)"
+                            @onclick="() => Toggle(node.Id)" @onclick:stopPropagation="true">@(isCollapsed ? "▸" : "▾")</button>
+                }
+                else
+                {
+                    <span class="tf-tree-caret"></span>
+                }
+                @if (!isSection)
+                {
+                    <span class="tf-tree-icon" aria-hidden="true">@NodeIcons.For(node.NodeType)</span>
+                }
+                @if (renaming == node.Id)
+                {
+                    <input class="tf-input tf-tree-rename" @bind="renameText" @bind:event="oninput" @onclick:stopPropagation="true"
+                           @onkeydown="e => OnRenameKey(e, node)" @onfocusout="() => CommitRenameAsync(node)" aria-label="New title" />
+                }
+                else
+                {
+                    <span class="tf-tree-title">@node.Title</span>
+                }
+                @if (node.Status != NodeStatus.None)
+                {
+                    <span class="tf-status-dot tf-status-@node.Status.ToString().ToLowerInvariant()" title="@node.Status"></span>
+                }
+                @if (!isSection)
+                {
+                    var words = tree.TotalWords(node.Id);
+                    @if (words > 0)
+                    {
+                        <span class="tf-tree-words">@words.ToString("N0")</span>
+                    }
+                }
+                @if (canEdit)
+                {
+                    <button class="tf-tree-more" aria-label="@($"Actions for {node.Title}")" @onclick="() => menuFor = menuFor == node.Id ? null : node.Id"
+                            @onclick:stopPropagation="true">⋯</button>
+                }
+            </div>
+            @if (menuFor == node.Id)
+            {
+                @Menu(node, children.Count)
+            }
+            @if (!node.NodeType.IsLeaf())
+            {
+                <div class="tf-tree-children @(isCollapsed ? "is-collapsed" : "")" data-parent-id="@node.Id">@foreach (var child in children)
+                    {
+                        @Item(child)
+                    }</div>
+            }
+        </div>
+    };
+
+    private RenderFragment Menu(NodeSummary node, int childCount) => __builder =>
+    {
+        var isSection = node.NodeType.IsContainer();
+        <div class="tf-menu" role="menu" @onclick:stopPropagation="true">
+            @if (!isSection)
+            {
+                <button role="menuitem" @onclick="() => StartRename(node)">Rename</button>
+                <button role="menuitem" @onclick="() => FavoriteAsync(node)">@(node.IsFavorite ? "Remove from favorites" : "Add to favorites")</button>
+            }
+            @foreach (var type in ChildTypes(node))
+            {
+                <button role="menuitem" @onclick="() => CreateAsync(type, node.Id, null)">Add @type.ToString().ToLowerInvariant() inside</button>
+            }
+            @if (!isSection && node.NodeType != ManuscriptNodeType.Page)
+            {
+                <button role="menuitem" @onclick="() => CreateAsync(node.NodeType, node.ParentId, node.Id)">Add @node.NodeType.ToString().ToLowerInvariant() after</button>
+            }
+            @if (!isSection)
+            {
+                <button role="menuitem" @onclick="() => MergeAsync(node)">Merge with next @node.NodeType.ToString().ToLowerInvariant()</button>
+                <button role="menuitem" class="tf-menu-danger" @onclick="() => DeleteAsync(node, childCount)">Delete…</button>
+            }
+        </div>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (tree is null || !canEdit)
+        {
+            return;
+        }
+
+        if (module is null)
+        {
+            self = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+        }
+
+        // Binds drag-and-drop to any new child lists (idempotent).
+try
+        {
+            await module.InvokeVoidAsync("bindTree", treeRoot, self);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The panel or window closed during the render.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var context = session!.Context;
+        selectedId = context.NodeId;
+        if (context.ProjectId is not { } pid)
+        {
+            projectId = null;
+            tree = null;
+            return;
+        }
+
+        try
+        {
+            if (pid != projectId)
+            {
+                var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                collapsed.Clear();
+            }
+
+            projectId = pid;
+            tree = await Runner.RunAsync<ManuscriptService, ManuscriptTree>(s => s.GetTreeAsync(pid));
+        }
+        catch (NotFoundException)
+        {
+            projectId = null;
+            tree = null;
+        }
+    }
+
+    private void Open(NodeSummary node)
+    {
+        menuFor = null;
+        addMenuOpen = false;
+        if (renaming is not null)
+        {
+            return;
+        }
+
+        selectedId = node.Id;
+        // Opening from any window (including a detached one) asks the main window to open it in the editor.
+        session!.SelectNode(projectId!.Value, node.Id, node.Title, open: true);
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!collapsed.Remove(id))
+        {
+            collapsed.Add(id);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnNodeMoved(string nodeId, string parentId, int index)
+    {
+        if (Guid.TryParse(nodeId, out var node) && Guid.TryParse(parentId, out var parent))
+        {
+            await RunAsync(s => s.MoveAsync(node, parent, index));
+        }
+    }
+
+    private async Task AddAsync(ManuscriptNodeType type)
+    {
+        addMenuOpen = false;
+        var selected = selectedId is { } id ? tree!.Find(id) : null;
+        var body = tree!.Section(ManuscriptNodeType.Body).Id;
+        switch (type)
+        {
+            case ManuscriptNodeType.Scene:
+                // Into the selected chapter (or the chapter of the selected scene), after the selected scene.
+                var chapter = selected is null ? null : tree.ChapterOf(selected.Id);
+                var after = selected?.NodeType == ManuscriptNodeType.Scene ? selected.Id : (Guid?)null;
+                var parent = selected?.NodeType == ManuscriptNodeType.Scene ? selected.ParentId : chapter?.Id ?? LastChapter()?.Id ?? body;
+                await CreateAsync(ManuscriptNodeType.Scene, parent, after);
+                break;
+            case ManuscriptNodeType.Chapter:
+                var current = selected is null ? LastChapter() : tree.ChapterOf(selected.Id) ?? LastChapter();
+                await CreateAsync(ManuscriptNodeType.Chapter, current?.ParentId ?? body, current?.Id);
+                break;
+            default:
+                await CreateAsync(type, body, null);
+                break;
+        }
+    }
+
+    private NodeSummary? LastChapter() => tree!.Nodes.LastOrDefault(n => n.NodeType == ManuscriptNodeType.Chapter);
+
+    private Task AddPageAsync(ManuscriptNodeType section, string title)
+    {
+        addMenuOpen = false;
+        return CreateAsync(ManuscriptNodeType.Page, tree!.Section(section).Id, null, title, open: true);
+    }
+
+    private async Task CreateAsync(ManuscriptNodeType type, Guid? parent, Guid? after, string? title = null, bool open = true)
+    {
+        menuFor = null;
+        Guid created = Guid.Empty;
+        if (await RunAsync(async s => created = await s.CreateAsync(projectId!.Value, type, parent, after, title)) && open
+            && tree?.Find(created) is { } node)
+        {
+            if (parent is { } p)
+            {
+                collapsed.Remove(p);
+            }
+
+            Open(node);
+        }
+    }
+
+    private void StartRename(NodeSummary node)
+    {
+        menuFor = null;
+        renaming = node.Id;
+        renameText = node.Title;
+    }
+
+    private async Task OnRenameKey(KeyboardEventArgs e, NodeSummary node)
+    {
+        if (e.Key == "Enter")
+        {
+            await CommitRenameAsync(node);
+        }
+        else if (e.Key == "Escape")
+        {
+            renaming = null;
+        }
+    }
+
+    private async Task CommitRenameAsync(NodeSummary node)
+    {
+        if (renaming != node.Id)
+        {
+            return;
+        }
+
+        renaming = null;
+        var title = renameText.Trim();
+        if (title.Length > 0 && title != node.Title)
+        {
+            await RunAsync(s => s.RenameAsync(node.Id, title));
+        }
+    }
+
+    private Task FavoriteAsync(NodeSummary node)
+    {
+        menuFor = null;
+        return RunAsync(s => s.SetFavoriteAsync(node.Id, !node.IsFavorite));
+    }
+
+    private Task MergeAsync(NodeSummary node)
+    {
+        menuFor = null;
+        return RunAsync(s => s.MergeWithNextAsync(node.Id));
+    }
+
+    private async Task DeleteAsync(NodeSummary node, int childCount)
+    {
+        menuFor = null;
+        var what = childCount > 0 ? $"“{node.Title}” and everything inside it" : $"“{node.Title}”";
+        if (await JS.InvokeAsync<bool>("confirm", $"Delete {what}?"))
+        {
+            await RunAsync(s => s.DeleteAsync(node.Id));
+        }
+    }
+
+    /// <summary>Runs a change, then refreshes this panel and tells every other window.</summary>
+    private async Task<bool> RunAsync(Func<ManuscriptService, Task> change)
+    {
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            ClearErrorLater(ex.Message);
+            return false;
+        }
+        finally
+        {
+            await LoadAsync();
+            session!.NotifyManuscriptChanged();
+            StateHasChanged();
+        }
+    }
+
+    private static IEnumerable<ManuscriptNodeType> ChildTypes(NodeSummary node) => node.NodeType switch
+    {
+        ManuscriptNodeType.Body => [ManuscriptNodeType.Chapter, ManuscriptNodeType.Scene, ManuscriptNodeType.Part, ManuscriptNodeType.Folder],
+        ManuscriptNodeType.FrontMatter or ManuscriptNodeType.BackMatter => [ManuscriptNodeType.Page, ManuscriptNodeType.Folder],
+        ManuscriptNodeType.Part => [ManuscriptNodeType.Chapter, ManuscriptNodeType.Scene, ManuscriptNodeType.Folder],
+        ManuscriptNodeType.Chapter => [ManuscriptNodeType.Scene, ManuscriptNodeType.Folder],
+        ManuscriptNodeType.Folder => [ManuscriptNodeType.Scene, ManuscriptNodeType.Chapter, ManuscriptNodeType.Page, ManuscriptNodeType.Folder],
+        _ => [],
+    };
+
+    private static string TooltipFor(NodeSummary node) =>
+        node.NodeType.IsContainer() ? NodeIcons.Label(node.NodeType) : $"{NodeIcons.Label(node.NodeType)} · {NodeIcons.Label(node.Status)}";
+
+    /// <summary>Messages (for example a refused move) clear themselves after a few seconds.</summary>
+    private void ClearErrorLater(string message) =>
+        _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => InvokeAsync(() =>
+        {
+            if (error == message)
+            {
+                error = null;
+                StateHasChanged();
+            }
+        }));
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Manuscript or WorkspaceChange.Context or WorkspaceChange.Projects)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (change == WorkspaceChange.Context && session!.Context.ProjectId == projectId)
+                {
+                    selectedId = session.Context.NodeId;
+                }
+                else
+                {
+                    await LoadAsync();
+                }
+
+                StateHasChanged();
+            });
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+}

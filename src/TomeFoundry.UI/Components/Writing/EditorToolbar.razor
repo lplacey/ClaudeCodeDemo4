@@ -1,0 +1,100 @@
+@using TomeFoundry.Application.Styles
+@using TomeFoundry.Domain.Styles
+
+@* Formatting toolbar (catalog 2.1, 2.7–2.16, 2.35). Reflects the formatting at the cursor and sends commands to the active editor. *@
+<div class="tf-toolbar" role="toolbar" aria-label="Formatting">
+    <button class="tf-tb-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled="@(Disabled || !S.CanUndo)" @onclick='() => Run("undo")'>↶</button>
+    <button class="tf-tb-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled="@(Disabled || !S.CanRedo)" @onclick='() => Run("redo")'>↷</button>
+    <span class="tf-tb-sep"></span>
+
+    <select class="tf-tb-select" title="Paragraph style" aria-label="Paragraph style" disabled="@Disabled"
+            value="@(S.StyleId ?? "")" @onchange='e => Run("paragraphStyle", NullIfEmpty(e.Value))'>
+        <option value="">Normal</option>
+        @foreach (var style in Styles.Where(s => s.Kind == StyleKind.Paragraph))
+        {
+            <option value="@style.Id.ToString("D")">@style.Name</option>
+        }
+    </select>
+    <select class="tf-tb-select tf-tb-narrow" title="Heading" aria-label="Heading level" disabled="@Disabled"
+            value="@S.Heading" @onchange="SetHeading">
+        <option value="0">Text</option>
+        <option value="1">Heading 1</option>
+        <option value="2">Heading 2</option>
+        <option value="3">Heading 3</option>
+    </select>
+    <select class="tf-tb-select" title="Font" aria-label="Font" disabled="@Disabled"
+            value="@(S.FontFamily ?? "")" @onchange='e => Run("fontFamily", NullIfEmpty(e.Value))'>
+        <option value="">Default font</option>
+        @foreach (var font in FontCatalog.All)
+        {
+            <option value="@font.CssStack">@font.Name</option>
+        }
+    </select>
+    <select class="tf-tb-select tf-tb-narrow" title="Font size" aria-label="Font size" disabled="@Disabled"
+            value="@(S.FontSize ?? "")" @onchange='e => Run("fontSize", NullIfEmpty(e.Value))'>
+        <option value="">Size</option>
+        @foreach (var size in FontSizes)
+        {
+            <option value="@size">@size.Replace("pt", "")</option>
+        }
+    </select>
+    <span class="tf-tb-sep"></span>
+
+    <button class="tf-tb-btn @On(S.Bold)" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="@S.Bold" disabled="@Disabled" @onclick='() => Run("bold")'><b>B</b></button>
+    <button class="tf-tb-btn @On(S.Italic)" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="@S.Italic" disabled="@Disabled" @onclick='() => Run("italic")'><i>I</i></button>
+    <button class="tf-tb-btn @On(S.Underline)" title="Underline (Ctrl+U)" aria-label="Underline" aria-pressed="@S.Underline" disabled="@Disabled" @onclick='() => Run("underline")'><u>U</u></button>
+    <button class="tf-tb-btn @On(S.Strike)" title="Strikethrough (Ctrl+Shift+S)" aria-label="Strikethrough" aria-pressed="@S.Strike" disabled="@Disabled" @onclick='() => Run("strike")'><s>S</s></button>
+    <button class="tf-tb-btn @On(S.Highlight)" title="Highlight (Ctrl+Shift+H)" aria-label="Highlight" aria-pressed="@S.Highlight" disabled="@Disabled" @onclick='() => Run("highlight")'><span class="tf-tb-mark">H</span></button>
+    <select class="tf-tb-select" title="Character style" aria-label="Character style" disabled="@Disabled"
+            value="@(S.CharStyleId ?? "")" @onchange='e => Run("characterStyle", NullIfEmpty(e.Value))'>
+        <option value="">No character style</option>
+        @foreach (var style in Styles.Where(s => s.Kind == StyleKind.Character))
+        {
+            <option value="@style.Id.ToString("D")">@style.Name</option>
+        }
+    </select>
+    <span class="tf-tb-sep"></span>
+
+    @foreach (var (align, label, glyph) in Alignments)
+    {
+        <button class="tf-tb-btn @On(S.Align == align)" title="@label" aria-label="@label" aria-pressed="@(S.Align == align)" disabled="@Disabled" @onclick='() => Run("align", align)'>@glyph</button>
+    }
+    <span class="tf-tb-sep"></span>
+
+    <button class="tf-tb-btn @On(S.BulletList)" title="Bulleted list" aria-label="Bulleted list" aria-pressed="@S.BulletList" disabled="@Disabled" @onclick='() => Run("bulletList")'>•≡</button>
+    <button class="tf-tb-btn @On(S.OrderedList)" title="Numbered list" aria-label="Numbered list" aria-pressed="@S.OrderedList" disabled="@Disabled" @onclick='() => Run("orderedList")'>1≡</button>
+    <button class="tf-tb-btn @On(S.Blockquote)" title="Block quote" aria-label="Block quote" aria-pressed="@S.Blockquote" disabled="@Disabled" @onclick='() => Run("blockquote")'>❝</button>
+    <button class="tf-tb-btn" title="Clear formatting" aria-label="Clear formatting" disabled="@Disabled" @onclick='() => Run("clearFormatting")'>⌫</button>
+</div>
+
+@code {
+    private static readonly string[] FontSizes = ["9pt", "10pt", "11pt", "12pt", "13pt", "14pt", "16pt", "18pt", "20pt", "24pt", "28pt", "32pt"];
+
+    private static readonly (string Align, string Label, string Glyph)[] Alignments =
+    [
+        ("left", "Align left", "⇤"), ("center", "Center", "↔"), ("right", "Align right", "⇥"), ("justify", "Justify", "☰"),
+    ];
+
+    [Parameter]
+    public EditorSelectionState? Selection { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<StyleModel> Styles { get; set; } = [];
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public EventCallback<(string Command, object? Argument)> OnCommand { get; set; }
+
+    private EditorSelectionState S => Selection ?? new EditorSelectionState();
+
+    private static string On(bool active) => active ? "is-on" : "";
+
+    private static string? NullIfEmpty(object? value) => value is string s && s.Length > 0 ? s : null;
+
+    private Task Run(string command, object? argument = null) => OnCommand.InvokeAsync((command, argument));
+
+    private Task SetHeading(ChangeEventArgs e) =>
+        int.TryParse(e.Value as string, out var level) && level > 0 ? Run("heading", level) : Run("paragraph");
+}

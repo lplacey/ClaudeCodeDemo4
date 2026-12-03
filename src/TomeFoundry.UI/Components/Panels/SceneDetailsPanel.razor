@@ -1,35 +1,81 @@
 @inherits PanelBase
 @implements IDisposable
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
 @inject ServiceRunner Runner
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
 
-@* Phase 0: follows the selected project to demonstrate cross-window context. Scene fields arrive in Phase 1.0. *@
+@* Details of the selected manuscript item (catalog 3.12–3.15): title, status, summary and word counts. Follows the selection in any window. *@
 <div class="tf-scene-details">
-    @if (details is null)
+    @if (details is null || input is null)
     {
-        <p class="tf-muted">Select a project in the Project Explorer.</p>
+        <p class="tf-muted">@(projectTitle is null ? "Select a project in the Project Explorer." : "Select a chapter or scene.")</p>
     }
     else
     {
-        <dl class="tf-details">
-            <dt>Project</dt>
-            <dd data-testid="scene-details-project">@details.Title</dd>
-            <dt>Status</dt>
-            <dd>@details.Status</dd>
-            @if (details.Genre is not null)
+        <div class="tf-details-type">@NodeIcons.For(details.NodeType) @NodeIcons.Label(details.NodeType)</div>
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">@error</div>
+        }
+        <div class="tf-form tf-details-form">
+            <label>
+                Title
+                <input class="tf-input" data-testid="scene-details-title" value="@input.Title" disabled="@(!canEdit || details.NodeType.IsContainer())"
+                       @onchange="e => SaveAsync(title: e.Value as string)" />
+            </label>
+            @if (!details.NodeType.IsContainer())
             {
-                <dt>Genre</dt>
-                <dd>@details.Genre</dd>
+                <label>
+                    Status
+                    <select class="tf-input" data-testid="scene-details-status" value="@input.Status" disabled="@(!canEdit)"
+                            @onchange="e => SaveAsync(status: Enum.TryParse<NodeStatus>(e.Value as string, out var s) ? s : null)">
+                        @foreach (var status in Enum.GetValues<NodeStatus>())
+                        {
+                            <option value="@status">@NodeIcons.Label(status)</option>
+                        }
+                    </select>
+                </label>
             }
+            <label>
+                Summary
+                <textarea class="tf-input" rows="5" data-testid="scene-details-summary" placeholder="What happens here?" disabled="@(!canEdit)"
+                          @onchange='e => SaveAsync(summary: e.Value as string ?? "")'>@input.Summary</textarea>
+            </label>
+        </div>
+        <dl class="tf-details">
+            <dt>Words</dt>
+            <dd data-testid="scene-details-words">@details.WordCount.ToString("N0")</dd>
+            @if (totalWords != details.WordCount)
+            {
+                <dt>Including contents</dt>
+                <dd>@totalWords.ToString("N0")</dd>
+            }
+            <dt>Characters</dt>
+            <dd>@details.CharacterCount.ToString("N0")</dd>
+            <dt>Project</dt>
+            <dd data-testid="scene-details-project">@projectTitle</dd>
+            <dt>Updated</dt>
+            <dd>@details.UpdatedUtc.ToLocalTime().ToString("g")</dd>
         </dl>
-        <p class="tf-muted">Scene status, summary and metadata arrive in Phase 1.0. This panel follows the selection made in any window.</p>
+        @if (canEdit && !details.NodeType.IsContainer())
+        {
+            <button class="tf-btn tf-btn-small" @onclick="ToggleFavoriteAsync">@(details.IsFavorite ? "★ Favorite" : "☆ Add to favorites")</button>
+        }
     }
 </div>
 
 @code {
     private WorkspaceSession? session;
-    private ProjectDetails? details;
+    private NodeDetails? details;
+    private NodeDetailsInput? input;
+    private string? projectTitle;
+    private Guid? loadedProject;
+    private bool canEdit;
+    private int totalWords;
+    private string? error;
 
     protected override async Task OnInitializedAsync()
     {
@@ -40,15 +86,34 @@
 
     private async Task LoadAsync()
     {
+        var context = session!.Context;
         details = null;
-        if (session!.Context.ProjectId is not { } id)
+        input = null;
+        if (context.ProjectId is not { } pid)
         {
+            projectTitle = null;
             return;
         }
 
         try
         {
-            details = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(id));
+            if (loadedProject != pid)
+            {
+                var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                projectTitle = project.Title;
+                loadedProject = pid;
+            }
+
+            if (context.NodeId is not { } nodeId)
+            {
+                return;
+            }
+
+            details = await Runner.RunAsync<ManuscriptService, NodeDetails>(s => s.GetDetailsAsync(nodeId));
+            input = NodeDetailsInput.From(details);
+            var tree = await Runner.RunAsync<ManuscriptService, ManuscriptTree>(s => s.GetTreeAsync(pid));
+            totalWords = tree.TotalWords(nodeId);
         }
         catch (NotFoundException)
         {
@@ -56,10 +121,55 @@
         }
     }
 
+    private async Task SaveAsync(string? title = null, NodeStatus? status = null, string? summary = null)
+    {
+        if (details is null || input is null)
+        {
+            return;
+        }
+
+        if (title is not null)
+        {
+            input.Title = title;
+        }
+
+        if (status is { } s)
+        {
+            input.Status = s;
+        }
+
+        if (summary is not null)
+        {
+            input.Summary = summary;
+        }
+
+        try
+        {
+            await Runner.RunAsync<ManuscriptService>(svc => svc.UpdateDetailsAsync(details.Id, input));
+            error = null;
+            session!.NotifyManuscriptChanged();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ToggleFavoriteAsync()
+    {
+        await Runner.RunAsync<ManuscriptService>(s => s.SetFavoriteAsync(details!.Id, !details.IsFavorite));
+        session!.NotifyManuscriptChanged();
+    }
+
     private void OnSessionChanged(WorkspaceChange change)
     {
-        if (change is WorkspaceChange.Context or WorkspaceChange.Projects)
+        if (change is WorkspaceChange.Context or WorkspaceChange.Manuscript or WorkspaceChange.Projects)
         {
+            if (change == WorkspaceChange.Projects)
+            {
+                loadedProject = null; // the project's title may have changed
+            }
+
             _ = InvokeAsync(async () =>
             {
                 await LoadAsync();

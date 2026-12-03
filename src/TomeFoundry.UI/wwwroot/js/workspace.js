@@ -60,6 +60,67 @@ export function restoreDetached(panels) {
     return blocked;
 }
 
+// ---- manuscript tree drag and drop (Chapters panel) ----
+
+let treeOrigin = null;
+
+// Makes every child list in the tree sortable, with items movable between lists (reorder and re-parent).
+// Called after each render; lists that are already bound are skipped. The server validates every move
+// (for example a chapter can't go inside a chapter) and the panel re-renders from the result.
+export function bindTree(root, dotnetRef) {
+    root.__tfTreeRef = dotnetRef;
+    for (const list of root.querySelectorAll('.tf-tree-children')) {
+        if (list.__tfSortable) continue;
+        list.__tfSortable = Sortable.create(list, {
+            group: 'tf-tree',
+            draggable: '.tf-tree-item',
+            handle: '.tf-tree-row',
+            filter: 'input',
+            preventOnFilter: false,
+            animation: 120,
+            fallbackOnBody: true,
+            swapThreshold: 0.65,
+            emptyInsertThreshold: 8,
+            onStart: evt => {
+                document.body.classList.add('tf-dragging');
+                treeOrigin = { parent: evt.item.parentNode, previous: evt.item.previousSibling };
+            },
+            onEnd: evt => {
+                document.body.classList.remove('tf-dragging');
+                if (evt.from === evt.to && evt.oldIndex === evt.newIndex) return;
+                const nodeId = evt.item.dataset.nodeId;
+                const parentId = evt.to.dataset.parentId;
+                // Put the element back where Blazor rendered it; the panel re-renders from the saved tree.
+                evt.item.remove();
+                const { parent, previous } = treeOrigin;
+                parent.insertBefore(evt.item, previous ? previous.nextSibling : parent.firstChild);
+                treeOrigin = null;
+                root.__tfTreeRef?.invokeMethodAsync('OnNodeMoved', nodeId, parentId, evt.newIndex);
+            },
+        });
+    }
+}
+
+/** Makes a flat list sortable (Scenes panel); reports moves as (itemId, newIndex). */
+export function bindList(list, dotnetRef) {
+    list.__tfListRef = dotnetRef;
+    if (list.__tfSortable) return;
+    let start = null;
+    list.__tfSortable = Sortable.create(list, {
+        draggable: '[data-item-id]',
+        filter: 'select, input, button',
+        preventOnFilter: false,
+        animation: 120,
+        onStart: evt => { start = { previous: evt.item.previousSibling }; },
+        onEnd: evt => {
+            if (evt.oldIndex === evt.newIndex) return;
+            evt.item.remove();
+            list.insertBefore(evt.item, start.previous ? start.previous.nextSibling : list.firstChild);
+            list.__tfListRef?.invokeMethodAsync('OnItemMoved', evt.item.dataset.itemId, evt.newIndex);
+        },
+    });
+}
+
 // ---- detached panel window side ----
 
 export function initPanelWindow(panelId) {
@@ -80,14 +141,16 @@ export function closePanelWindow() {
 // Blazor renders a marker comment in front of each panel component. Sortable moves only the panel element,
 // so remember the exact node it followed to put it back precisely (see revertDomMove).
 function onDragStart(evt) {
-    document.body.classList.add('tf-dragging');
+    // tf-dragging-panel makes panel contents ignore the pointer during the drag, so nested drag lists (the
+    // Chapters tree, the Scenes list) don't swallow the events the sidebar needs to reorder panels.
+    document.body.classList.add('tf-dragging', 'tf-dragging-panel');
     origin = { parent: evt.item.parentNode, previous: evt.item.previousSibling };
 }
 
 let origin = null;
 
 function onDragEnd(evt) {
-    document.body.classList.remove('tf-dragging');
+    document.body.classList.remove('tf-dragging', 'tf-dragging-panel');
     const panelId = evt.item.dataset.panelId;
     const moved = evt.from !== evt.to || evt.oldIndex !== evt.newIndex;
 

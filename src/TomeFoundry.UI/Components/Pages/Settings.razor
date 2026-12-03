@@ -1,0 +1,194 @@
+@page "/settings"
+@implements IDisposable
+@using TomeFoundry.Application.Preferences
+@using TomeFoundry.Application.Styles
+@using TomeFoundry.UI.Components.Writing
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+<PageTitle>Settings · @AppInfo.Name</PageTitle>
+
+@* Appearance, typography and accessibility (catalog 2.7–2.10, 2.31–2.33, 15.13–15.15, 15.17). Changes apply at once in every window. *@
+<div class="tf-page tf-page-narrow">
+    <h1>Settings</h1>
+    @if (prefs is not null)
+    {
+        <div class="tf-settings">
+            <section>
+                <h2>Appearance</h2>
+                <div class="tf-form-row">
+                    <label>
+                        Interface theme
+                        <select class="tf-input" data-testid="setting-theme" value="@prefs.Theme" @onchange="e => Set(p => p.Theme = Enum.Parse<AppTheme>((string)e.Value!))">
+                            <option value="System">Match the system</option>
+                            <option value="Light">Light</option>
+                            <option value="Dark">Dark</option>
+                        </select>
+                    </label>
+                    <label>
+                        Writing surface
+                        <select class="tf-input" data-testid="setting-editor-theme" value="@prefs.EditorTheme" @onchange="e => Set(p => p.EditorTheme = Enum.Parse<EditorTheme>((string)e.Value!))">
+                            <option value="Paper">Paper</option>
+                            <option value="Sepia">Sepia</option>
+                            <option value="Night">Night</option>
+                            <option value="HighContrast">High contrast</option>
+                        </select>
+                    </label>
+                    <label>
+                        Interface text size
+                        <select class="tf-input" value="@prefs.InterfaceScalePercent" @onchange="e => Set(p => p.InterfaceScalePercent = int.Parse((string)e.Value!))">
+                            @foreach (var scale in new[] { 90, 100, 110, 125, 150 })
+                            {
+                                <option value="@scale">@scale%</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+            </section>
+
+            <section>
+                <h2>Writing</h2>
+                <div class="tf-form-row">
+                    <label>
+                        Font
+                        <select class="tf-input" data-testid="setting-editor-font" value="@prefs.EditorFont" @onchange="e => Set(p => p.EditorFont = (string)e.Value!)">
+                            @foreach (var group in FontCatalog.All.GroupBy(f => f.Category))
+                            {
+                                <optgroup label="@CategoryName(group.Key)">
+                                    @foreach (var font in group)
+                                    {
+                                        <option value="@font.Key">@font.Name</option>
+                                    }
+                                </optgroup>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Text size
+                        <select class="tf-input" value="@prefs.EditorFontSizePx" @onchange="e => Set(p => p.EditorFontSizePx = int.Parse((string)e.Value!))">
+                            @foreach (var size in new[] { 14, 15, 16, 17, 18, 20, 22, 24, 28, 32 })
+                            {
+                                <option value="@size">@size px</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Page width
+                        <select class="tf-input" value="@prefs.PageWidthPx" @onchange="e => Set(p => p.PageWidthPx = int.Parse((string)e.Value!))">
+                            <option value="560">Narrow</option>
+                            <option value="720">Medium</option>
+                            <option value="900">Wide</option>
+                            <option value="1200">Extra wide</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="tf-form-row">
+                    <label>
+                        Line spacing
+                        <select class="tf-input" value="@prefs.LineSpacing.ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => Set(p => p.LineSpacing = double.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture))">
+                            @foreach (var (value, label) in new[] { (1.2, "Tight"), (1.4, "Snug"), (1.6, "Comfortable"), (1.8, "Relaxed"), (2.0, "Double") })
+                            {
+                                <option value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)">@label</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Space between paragraphs
+                        <select class="tf-input" value="@prefs.ParagraphSpacingEm.ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => Set(p => p.ParagraphSpacingEm = double.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture))">
+                            @foreach (var (value, label) in new[] { (0.0, "None"), (0.4, "Small"), (0.8, "Medium"), (1.2, "Large") })
+                            {
+                                <option value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)">@label</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        First-line indent
+                        <select class="tf-input" value="@prefs.FirstLineIndentEm.ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => Set(p => p.FirstLineIndentEm = double.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture))">
+                            @foreach (var (value, label) in new[] { (0.0, "None"), (1.0, "Small"), (1.5, "Book style"), (2.5, "Large") })
+                            {
+                                <option value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)">@label</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <div class="tf-settings-preview tf-prose" aria-label="Preview">
+                    <p>The lighthouse stood at the edge of the world, and every night its keeper climbed the hundred steps to light the lamp.</p>
+                    <p>No ship had passed in forty years. He lit it anyway.</p>
+                </div>
+            </section>
+
+            <section>
+                <h2>Accessibility</h2>
+                <p class="tf-muted">Atkinson Hyperlegible and OpenDyslexic are included for easier reading; choose either as the writing font above.</p>
+                <label class="tf-check">
+                    <input type="checkbox" data-testid="setting-accessible-ui" checked="@prefs.AccessibleInterfaceFont"
+                           @onchange="e => Set(p => p.AccessibleInterfaceFont = (bool)e.Value!)" />
+                    Use Atkinson Hyperlegible for menus, panels and buttons
+                </label>
+            </section>
+
+            <section>
+                <h2>Keyboard shortcuts</h2>
+                @foreach (var (group, items) in ShortcutsDialog.Groups)
+                {
+                    <h3>@group</h3>
+                    <dl class="tf-shortcut-list">
+                        @foreach (var (keys, action) in items)
+                        {
+                            <dt><kbd>@keys</kbd></dt>
+                            <dd>@action</dd>
+                        }
+                    </dl>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private EditorPreferences? prefs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        prefs = session.Preferences;
+        session.Changed += OnChanged;
+    }
+
+    private async Task Set(Action<EditorPreferences> change)
+    {
+        var updated = session!.Preferences;
+        change(updated);
+        prefs = updated.Clone().Normalize();
+        await session.UpdatePreferencesAsync(updated);
+    }
+
+    private static string CategoryName(FontCategory category) => category switch
+    {
+        FontCategory.SansSerif => "Sans-serif",
+        FontCategory.Monospace => "Typewriter",
+        FontCategory.Accessible => "Easier reading",
+        _ => "Serif",
+    };
+
+    private void OnChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Preferences)
+        {
+            _ = InvokeAsync(() =>
+            {
+                prefs = session!.Preferences;
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnChanged;
+        }
+    }
+}

@@ -39,12 +39,16 @@ public static class AppHost
         services.Configure<HostingOptions>(builder.Configuration.GetSection(HostingOptions.Section));
         services.Configure<DesktopOptions>(builder.Configuration.GetSection(DesktopOptions.Section));
         services.AddRazorComponents()
-            .AddInteractiveServerComponents(o => o.DetailedErrors = builder.Environment.IsDevelopment());
+            .AddInteractiveServerComponents(o => o.DetailedErrors = builder.Environment.IsDevelopment())
+            // Autosave sends whole documents from the browser; allow long chapters (the default limit is 32 KB).
+            .AddHubOptions(o => o.MaximumReceiveMessageSize = 16 * 1024 * 1024);
         services.AddApplication();
         services.AddInfrastructure(builder.Configuration);
         services.AddSingleton<PanelRegistry>();
         services.AddSingleton<WorkspaceSessionService>();
         services.AddScoped<ServiceRunner>();
+        services.AddScoped<CircuitConnection>();
+        services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(sp => sp.GetRequiredService<CircuitConnection>());
 
         var app = builder.Build();
 

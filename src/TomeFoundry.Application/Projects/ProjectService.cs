@@ -2,8 +2,10 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Authorization;
+using TomeFoundry.Application.Manuscript;
 using TomeFoundry.Application.Media;
 using TomeFoundry.Application.Search;
+using TomeFoundry.Application.Styles;
 using TomeFoundry.Domain.Projects;
 
 namespace TomeFoundry.Application.Projects;
@@ -69,6 +71,10 @@ public sealed class ProjectService(
         Apply(input, project);
         project.Members.Add(new ProjectMember { UserId = currentUser.UserId, Role = ProjectRole.Owner });
         db.Projects.Add(project);
+
+        // Every project starts with a manuscript (title page, Chapter 1 / Scene 1, About the Author) and a style sheet.
+        db.ManuscriptNodes.AddRange(ManuscriptService.CreateDefaultStructure(project.Id));
+        db.ProjectStyles.AddRange(StyleService.CreateDefaults(project.Id));
         await db.SaveChangesAsync(cancellationToken);
         Index(project);
         return project.Id;

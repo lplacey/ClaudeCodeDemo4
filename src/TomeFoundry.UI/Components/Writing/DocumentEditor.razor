@@ -1,0 +1,268 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@using TomeFoundry.Application.Manuscript
+
+@* One rich-text editor for one manuscript item. Use @key with the node id so a different item gets a new editor. *@
+<div class="tf-doc @(IsActive ? "is-active" : "")" data-node-id="@NodeId">
+    @if (error is not null)
+    {
+        <div class="tf-alert tf-alert-error" role="alert">@error</div>
+    }
+    <div class="tf-doc-host" @ref="host"></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid NodeId { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool IsActive { get; set; }
+
+    [Parameter]
+    public bool AutoFocus { get; set; }
+
+    [Parameter]
+    public string? Placeholder { get; set; }
+
+    [Parameter]
+    public EventCallback<DocumentEditor> OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<EditorSelectionState> OnSelectionChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<DocumentStats> OnStatsChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<SaveStatus> OnSaveStatusChanged { get; set; }
+
+    private ElementReference host;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<DocumentEditor>? self;
+    private int? handle;
+    private string? error;
+    private bool disposed;
+    private Task? initialization;
+
+    public SaveStatus Status { get; private set; } = SaveStatus.Saved;
+
+    public DocumentStats Stats { get; private set; } = new(0, 0);
+
+    // The editor may be closed while it is still starting (for example right after a merge reloads it, or when
+    // switching documents quickly). Start-up therefore runs as a tracked task that checks for disposal after every
+    // await, and DisposeAsync waits for it, so nothing calls into a disposed JS module and no editor is left behind.
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            initialization = InitializeAsync();
+        }
+
+        return firstRender ? initialization! : Task.CompletedTask;
+    }
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            self = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/lib/editor/tome-editor.js");
+            var content = await Runner.RunAsync<ManuscriptService, NodeContent>(s => s.GetContentAsync(NodeId));
+            if (disposed)
+            {
+                return;
+            }
+
+            var created = await module.InvokeAsync<int>("createEditor", host, self, new
+            {
+                contentJson = content.ContentJson,
+                editable = !ReadOnly,
+                placeholder = Placeholder ?? (ReadOnly ? "" : "Start writing…"),
+                saveUrl = $"/api/manuscript/{NodeId}/content",
+            });
+            if (disposed)
+            {
+                await module.InvokeAsync<PendingContent?>("destroyEditor", created);
+                return;
+            }
+
+            handle = created;
+            await RefreshStatsAsync();
+            if (AutoFocus && !ReadOnly && !disposed)
+            {
+                await module.InvokeVoidAsync("focus", handle, "end");
+            }
+        }
+        catch (NotFoundException)
+        {
+            error = "This item no longer exists.";
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The window or the editor closed during start-up.
+        }
+    }
+
+    // ---- called from tome-editor.js
+
+    [JSInvokable]
+    public async Task OnContentChanged(string json, string text, int words, int characters)
+    {
+        await SetStatusAsync(SaveStatus.Saving);
+        try
+        {
+            await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, new ContentUpdate(json, text)));
+            error = null;
+            Stats = new DocumentStats(words, characters);
+            await OnStatsChanged.InvokeAsync(Stats);
+            await SetStatusAsync(SaveStatus.Saved);
+            (await Sessions.GetAsync(CurrentUser.UserId)).NotifyManuscriptChanged();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            await SetStatusAsync(SaveStatus.Error);
+            throw; // lets the editor keep the change marked as unsaved
+        }
+    }
+
+    [JSInvokable]
+    public Task OnDirty() => Status == SaveStatus.Unsaved ? Task.CompletedTask : SetStatusAsync(SaveStatus.Unsaved);
+
+    [JSInvokable("OnSelectionChanged")]
+    public Task HandleSelectionChanged(EditorSelectionState state) => OnSelectionChanged.InvokeAsync(state);
+
+    [JSInvokable]
+    public Task OnEditorFocused() => OnFocused.InvokeAsync(this);
+
+    // ---- called by the writing view
+
+    public async Task<bool> RunAsync(string command, object? argument = null) =>
+        !disposed && handle is { } h && module is not null && await module.InvokeAsync<bool>("run", h, command, argument);
+
+    public async Task FocusAsync()
+    {
+        if (!disposed && handle is { } h && module is not null)
+        {
+            await module.InvokeVoidAsync("focus", h, null);
+        }
+    }
+
+    public async Task FlushAsync()
+    {
+        if (!disposed && handle is { } h && module is not null)
+        {
+            await module.InvokeVoidAsync("flush", h);
+        }
+    }
+
+    public async Task<FindResult> FindAsync(string query, bool caseSensitive) =>
+        !disposed && handle is { } h && module is not null ? await module.InvokeAsync<FindResult>("find", h, query, caseSensitive) : new FindResult();
+
+    public async Task<FindResult> FindStepAsync(int direction) =>
+        !disposed && handle is { } h && module is not null ? await module.InvokeAsync<FindResult>("findStep", h, direction) : new FindResult();
+
+    public async Task<FindResult> ReplaceCurrentAsync(string replacement) =>
+        !disposed && handle is { } h && module is not null ? await module.InvokeAsync<FindResult>("replaceCurrent", h, replacement) : new FindResult();
+
+    public async Task<int> ReplaceAllAsync(string replacement) =>
+        !disposed && handle is { } h && module is not null ? await module.InvokeAsync<int>("replaceAll", h, replacement) : 0;
+
+    public async Task ClearFindAsync()
+    {
+        if (!disposed && handle is { } h && module is not null)
+        {
+            await module.InvokeVoidAsync("clearFind", h);
+        }
+    }
+
+    /// <summary>Saves pending typing, then returns the document split at the cursor (null at the very start or end).</summary>
+    public async Task<SplitResult?> SplitAtCursorAsync()
+    {
+        if (handle is not { } h || module is null)
+        {
+            return null;
+        }
+
+        await FlushAsync();
+        return await module.InvokeAsync<SplitResult?>("splitAtCursor", h);
+    }
+
+    /// <summary>Replaces the editor's content without saving (used after a split, which the server already saved).</summary>
+    public async Task SetContentAsync(string json)
+    {
+        if (!disposed && handle is { } h && module is not null)
+        {
+            await module.InvokeVoidAsync("setContent", h, json);
+            await RefreshStatsAsync();
+        }
+    }
+
+    private async Task RefreshStatsAsync()
+    {
+        if (!disposed && handle is { } h && module is not null)
+        {
+            var stats = await module.InvokeAsync<StatsDto?>("stats", h);
+            Stats = stats is null ? new DocumentStats(0, 0) : new DocumentStats(stats.Words, stats.Characters);
+            await OnStatsChanged.InvokeAsync(Stats);
+        }
+    }
+
+    private async Task SetStatusAsync(SaveStatus status)
+    {
+        Status = status;
+        await OnSaveStatusChanged.InvokeAsync(status);
+    }
+
+    private sealed class StatsDto
+    {
+        public int Words { get; set; }
+
+        public int Characters { get; set; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (initialization is not null)
+            {
+                await initialization;
+            }
+
+            if (handle is { } h && module is not null)
+            {
+                handle = null;
+                var pending = await module.InvokeAsync<PendingContent?>("destroyEditor", h);
+                if (pending is not null && !ReadOnly)
+                {
+                    await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, new ContentUpdate(pending.Json, pending.Text)));
+                    (await Sessions.GetAsync(CurrentUser.UserId)).NotifyManuscriptChanged();
+                }
+            }
+
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The window closed; the editor's keepalive save covers the last second of typing.
+        }
+        catch (Exception ex) when (ex is AppValidationException or NotFoundException or ForbiddenException)
+        {
+            // The item was deleted or is no longer editable.
+        }
+
+        self?.Dispose();
+    }
+}

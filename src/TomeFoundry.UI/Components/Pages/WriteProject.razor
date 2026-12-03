@@ -1,0 +1,724 @@
+@page "/projects/{ProjectId:guid}/write"
+@implements IAsyncDisposable
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Application.Styles
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(ActiveTitle ?? project?.Title ?? "Write") · @AppInfo.Name</PageTitle>
+
+@if (notFound)
+{
+    <div class="tf-page">
+        <h1>Project not found</h1>
+        <p>The project doesn't exist, or you don't have access to it.</p>
+        <a class="tf-btn" href="/">Back to projects</a>
+    </div>
+}
+else if (project is null || tree is null || state is null)
+{
+    <p class="tf-loading">Loading…</p>
+}
+else
+{
+    <style>@styleCss</style>
+    <div class="tf-write">
+        <div class="tf-write-tabs">
+            <button class="tf-icon-btn" title="Back (Alt+←)" aria-label="Back" @onclick="GoBackAsync">←</button>
+            <button class="tf-icon-btn" title="Forward (Alt+→)" aria-label="Forward" @onclick="GoForwardAsync">→</button>
+            <div class="tf-tabs" role="tablist" aria-label="Open documents">
+                @foreach (var id in state.Open)
+                {
+                    var node = tree.Find(id);
+                    if (node is null)
+                    {
+                        continue;
+                    }
+
+                    var selected = id == state.Active && state.Continuous is null || id == state.Secondary;
+                    <div class="tf-tab @(selected ? "is-active" : "")" role="tab" aria-selected="@selected" title="@node.Title" @key="id">
+                        <button class="tf-tab-title" @onclick="() => OpenAsync(id)">
+                            <span aria-hidden="true">@NodeIcons.For(node.NodeType)</span> @node.Title
+                        </button>
+                        <button class="tf-tab-close" title="Close" aria-label="@($"Close {node.Title}")" @onclick="() => CloseTab(id)">✕</button>
+                    </div>
+                }
+            </div>
+            <div class="tf-write-actions">
+                <button class="tf-tb-btn @(state.Continuous is not null ? "is-on" : "")" title="Continuous view: the chapter with all its scenes" aria-label="Continuous view"
+                        aria-pressed="@(state.Continuous is not null)" @onclick="ToggleContinuous">≡</button>
+                <button class="tf-tb-btn @(state.Split ? "is-on" : "")" title="Split screen (Ctrl+\)" aria-label="Split screen" aria-pressed="@state.Split" @onclick="ToggleSplit">⫿</button>
+                <button class="tf-tb-btn" title="Find (Ctrl+F)" aria-label="Find" @onclick="() => OpenFind(false)">🔍</button>
+                <button class="tf-tb-btn" title="Split at the cursor (Ctrl+Shift+K)" aria-label="Split at the cursor" disabled="@(!canEdit || activeEditor is null)" @onclick="SplitAtCursorAsync">✂</button>
+                <button class="tf-tb-btn" title="Merge with the next item of the same kind" aria-label="Merge with next" disabled="@(!canEdit || activeNodeId is null)" @onclick="MergeWithNextAsync">⤓</button>
+                <button class="tf-tb-btn" title="Style sheet" aria-label="Style sheet" @onclick="() => showStyles = true">Aa</button>
+                <button class="tf-tb-btn" title="Keyboard shortcuts (Ctrl+/)" aria-label="Keyboard shortcuts" @onclick="() => showShortcuts = true">⌨</button>
+                <a class="tf-tb-btn" href="/projects/@ProjectId" title="Project details" aria-label="Project details">ⓘ</a>
+            </div>
+        </div>
+
+        <EditorToolbar Selection="selection" Styles="styles" Disabled="@(!canEdit || activeEditor is null)" OnCommand="RunCommandAsync" />
+
+        @if (findOpen)
+        {
+            <FindBar @ref="findBar" Editor="() => activeEditor" ShowReplace="findReplace" ReadOnly="!canEdit"
+                     OnClose="() => { findOpen = false; }" OnMessage="ShowToast" />
+        }
+
+        <div class="tf-panes @(state.Split ? "is-split" : "")">
+            <section class="tf-pane @(state.Split && activePane == 0 ? "is-focused" : "")" aria-label="Main document">
+                @if (state.Continuous is { } root && tree.Find(root) is { } rootNode)
+                {
+                    <ContinuousView @ref="continuous" RootNodeId="root" ActiveNodeId="activeNodeId" ReadOnly="!canEdit"
+                                    OnFocused="x => OnEditorFocused(0, x.NodeId, x.Editor)"
+                                    OnSelectionChanged="s => OnSelection(rootNode.Id, s, continuousView: true)"
+                                    OnStatsChanged="_ => StateHasChanged()" OnSaveStatusChanged="s => OnSaveStatus(rootNode.Id, s)" />
+                }
+                else if (state.Active is { } active && tree.Find(active) is { } activeNode)
+                {
+                    @Document(activeNode, pane: 0)
+                }
+                else
+                {
+                    <div class="tf-page-sheet tf-empty-doc">
+                        <p>Choose a chapter or scene in the <strong>Chapters</strong> panel to start writing.</p>
+                        @if (canEdit && tree.FirstDocument() is { } first)
+                        {
+                            <button class="tf-btn tf-btn-primary" @onclick="() => OpenAsync(first.Id)">Open “@first.Title”</button>
+                        }
+                    </div>
+                }
+            </section>
+            @if (state.Split)
+            {
+                <section class="tf-pane @(activePane == 1 ? "is-focused" : "")" aria-label="Second document">
+                    @if (state.Secondary is { } secondary && tree.Find(secondary) is { } secondaryNode)
+                    {
+                        @Document(secondaryNode, pane: 1)
+                    }
+                    else
+                    {
+                        <div class="tf-page-sheet tf-empty-doc">
+                            <label>
+                                Show beside the main document:
+                                <select class="tf-input" @onchange="e => ShowSecondary(e.Value as string)">
+                                    <option value="">Choose…</option>
+                                    @foreach (var n in tree.Nodes.Where(n => !n.NodeType.IsContainer() && n.Id != state.Active))
+                                    {
+                                        <option value="@n.Id">@(new string(' ', Math.Max(0, n.Depth - 1) * 2))@n.Title</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+
+        <footer class="tf-statusbar" aria-live="polite">
+            @* Totals use the open document's live count, so they move while typing rather than after each save. *@
+            @{
+                var liveDelta = activeNodeId is { } live && tree.Find(live) is { } liveNode && docStats.TryGetValue(live, out var liveStats)
+                    ? liveStats.Words - liveNode.WordCount : 0;
+            }
+            @if (activeNodeId is { } current && tree.Find(current) is { } currentNode)
+            {
+                var stats = docStats.GetValueOrDefault(current) ?? new DocumentStats(currentNode.WordCount, 0);
+                <span title="Words in this document">@stats.Words.ToString("N0") words</span>
+                <span title="Characters in this document">@stats.Characters.ToString("N0") characters</span>
+                @if (selection?.SelectedWords > 0)
+                {
+                    <span>@selection.SelectedWords.ToString("N0") selected</span>
+                }
+                @if (tree.ChapterOf(current) is { } chapter)
+                {
+                    <span title="Words in this chapter, including its scenes">@chapter.Title: @((tree.TotalWords(chapter.Id) + liveDelta).ToString("N0"))</span>
+                }
+            }
+            <span title="Words in the manuscript (excluding front and back matter)">Manuscript: @((tree.TotalWords(tree.Section(ManuscriptNodeType.Body).Id) + (IsInBody(activeNodeId) ? liveDelta : 0)).ToString("N0")) words</span>
+            <span class="tf-spacer"></span>
+            @if (!canEdit)
+            {
+                <span>View only</span>
+            }
+            <span class="tf-save-state tf-save-@SaveState.ToString().ToLowerInvariant()" data-testid="save-state">@SaveText</span>
+        </footer>
+    </div>
+
+    @if (showStyles)
+    {
+        <StyleSheetDialog ProjectId="ProjectId" Styles="styles" ReadOnly="!canEdit" OnChanged="StylesChangedAsync" OnClose="() => showStyles = false" />
+    }
+    @if (showShortcuts)
+    {
+        <ShortcutsDialog OnClose="() => showShortcuts = false" />
+    }
+    @if (toast is not null)
+    {
+        <div class="tf-toast" role="status" @onclick="() => toast = null">@toast</div>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid ProjectId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "doc")]
+    public Guid? Doc { get; set; }
+
+    private ProjectDetails? project;
+    private ManuscriptTree? tree;
+    private IReadOnlyList<StyleModel> styles = [];
+    private string styleCss = "";
+    private ProjectEditorState? state;
+    private WorkspaceSession? session;
+    private bool canEdit;
+    private bool notFound;
+    private Guid loadedProject;
+    private Guid? handledDoc;
+
+    private DocumentEditor? activeEditor;
+    private Guid? activeNodeId;
+    private int activePane;
+    private EditorSelectionState? selection;
+    private readonly Dictionary<Guid, DocumentStats> docStats = [];
+    private readonly Dictionary<Guid, SaveStatus> saveStates = [];
+    private readonly Dictionary<Guid, int> generations = [];
+
+    private ContinuousView? continuous;
+    private FindBar? findBar;
+    private bool findOpen;
+    private bool findReplace;
+    private bool showStyles;
+    private bool showShortcuts;
+    private string? toast;
+    private IJSObjectReference? shortcutsModule;
+    private IJSObjectReference? shortcutsHandle;
+    private bool shortcutsRegistered;
+    private DotNetObjectReference<WriteProject>? self;
+
+    private string? ActiveTitle => activeNodeId is { } id ? tree?.Find(id)?.Title : null;
+
+    private SaveStatus SaveState =>
+        saveStates.Values.Contains(SaveStatus.Error) ? SaveStatus.Error
+        : saveStates.Values.Contains(SaveStatus.Saving) ? SaveStatus.Saving
+        : saveStates.Values.Contains(SaveStatus.Unsaved) ? SaveStatus.Unsaved
+        : SaveStatus.Saved;
+
+    private string SaveText => SaveState switch
+    {
+        SaveStatus.Error => "Not saved — see the message above the text",
+        SaveStatus.Saving => "Saving…",
+        SaveStatus.Unsaved => "Unsaved changes",
+        _ => "All changes saved",
+    };
+
+    private RenderFragment Document(NodeSummary node, int pane) => __builder =>
+    {
+        <div class="tf-page-sheet">
+            <header class="tf-doc-title">@Breadcrumb(node)</header>
+            <DocumentEditor @key="KeyFor(node.Id)" NodeId="node.Id" ReadOnly="!canEdit" IsActive="activePane == pane" AutoFocus="pane == activePane"
+                            Placeholder="@(node.NodeType == ManuscriptNodeType.Scene ? "Start writing the scene…" : $"Write {node.Title}…")"
+                            OnFocused="ed => OnEditorFocused(pane, node.Id, ed)"
+                            OnSelectionChanged="s => OnSelection(node.Id, s)"
+                            OnStatsChanged="st => { docStats[node.Id] = st; }"
+                            OnSaveStatusChanged="s => OnSaveStatus(node.Id, s)" />
+        </div>
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ProjectId != loadedProject)
+        {
+            await LoadProjectAsync();
+        }
+
+        if (project is not null && Doc is { } doc && doc != handledDoc)
+        {
+            handledDoc = doc;
+            if (tree?.Find(doc) is null)
+            {
+                // Just created elsewhere (for example in the Chapters panel): this view's tree may not have refreshed yet.
+                await ReloadTreeAsync();
+            }
+
+            if (tree?.Find(doc) is not null)
+            {
+                Show(doc, secondary: state?.Split == true && activePane == 1);
+            }
+        }
+    }
+
+    private async Task LoadProjectAsync()
+    {
+        loadedProject = ProjectId;
+        notFound = false;
+        try
+        {
+            project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(ProjectId));
+        }
+        catch (NotFoundException)
+        {
+            notFound = true;
+            return;
+        }
+
+        canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+        if (session is null)
+        {
+            session = await Sessions.GetAsync(CurrentUser.UserId);
+            session.Changed += OnSessionChanged;
+        }
+
+        session.SelectProject(project.Id, project.Title);
+        await ReloadTreeAsync();
+        await ReloadStylesAsync();
+
+        if (Doc is null && state!.Active is null && state.Continuous is null && tree!.FirstDocument() is { } first)
+        {
+            Show(first.Id);
+            handledDoc = first.Id;
+            Navigation.NavigateTo($"/projects/{ProjectId}/write?doc={first.Id}", replace: true);
+        }
+        else if (state!.Active is { } active && tree!.Find(active) is { } node)
+        {
+            activeNodeId = active;
+            session.SelectNode(ProjectId, active, node.Title);
+        }
+    }
+
+    private async Task ReloadTreeAsync()
+    {
+        tree = await Runner.RunAsync<ManuscriptService, ManuscriptTree>(s => s.GetTreeAsync(ProjectId));
+        var existing = tree.Nodes.Select(n => n.Id).ToHashSet();
+        session!.Update(l => l.EditorState(ProjectId).Prune(existing));
+        state = session.Snapshot().EditorState(ProjectId);
+        if (activeNodeId is { } id && !existing.Contains(id))
+        {
+            activeNodeId = null;
+            activeEditor = null;
+        }
+
+        if (continuous is not null)
+        {
+            await continuous.ReloadIfStructureChangedAsync(tree);
+        }
+    }
+
+    private async Task ReloadStylesAsync()
+    {
+        styles = await Runner.RunAsync<StyleService, IReadOnlyList<StyleModel>>(s => s.ListAsync(ProjectId));
+        styleCss = Appearance.StyleSheetCss(styles);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The flag is set before the first await: renders can overlap, and registering twice would run each shortcut twice.
+        if (!shortcutsRegistered && project is not null)
+        {
+            shortcutsRegistered = true;
+            self = DotNetObjectReference.Create(this);
+            shortcutsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/writing.js");
+            shortcutsHandle = await shortcutsModule.InvokeAsync<IJSObjectReference>("registerShortcuts", self);
+        }
+    }
+
+    // ---------------------------------------------------------------- opening documents
+    //
+    // The URL (?doc=) is the single source of truth for the main document. Tabs, the Chapters panel and the
+    // Back/Forward buttons change the URL; this page shows whatever the URL names and never navigates in response
+    // to its own navigation, so navigations still in flight can't undo each other. Back and Forward (and Alt+←/→)
+    // therefore use the browser's history.
+
+    /// <summary>Opens a document in the main pane by navigating to it (a new history entry).</summary>
+    private Task OpenAsync(Guid nodeId)
+    {
+        if (nodeId != activeNodeId || state?.Continuous is not null || Doc != nodeId)
+        {
+            Navigation.NavigateTo($"/projects/{ProjectId}/write?doc={nodeId}");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Shows a document in the editor layout without navigating.</summary>
+    private void Show(Guid nodeId, bool secondary = false)
+    {
+        if (tree?.Find(nodeId) is not { } node)
+        {
+            return;
+        }
+
+        if (node.NodeType.IsContainer())
+        {
+            // Sections have no text of their own: show their contents as one continuous document instead.
+            session!.Update(l => l.EditorState(ProjectId).SetContinuous(node.Id));
+            state = session.Snapshot().EditorState(ProjectId);
+            return;
+        }
+
+        session!.Update(l => l.EditorState(ProjectId).OpenDocument(nodeId, secondary));
+        state = session.Snapshot().EditorState(ProjectId);
+        activePane = secondary ? 1 : 0;
+        activeNodeId = nodeId;
+        selection = null;
+        session.SelectNode(ProjectId, nodeId, node.Title);
+    }
+
+    private void CloseTab(Guid nodeId)
+    {
+        session!.Update(l => l.EditorState(ProjectId).CloseDocument(nodeId));
+        state = session.Snapshot().EditorState(ProjectId);
+        if (activeNodeId == nodeId)
+        {
+            activeNodeId = state.Active;
+            activeEditor = null;
+        }
+    }
+
+    private async Task GoBackAsync()
+    {
+        if (shortcutsModule is not null)
+        {
+            await shortcutsModule.InvokeVoidAsync("goBack");
+        }
+    }
+
+    private async Task GoForwardAsync()
+    {
+        if (shortcutsModule is not null)
+        {
+            await shortcutsModule.InvokeVoidAsync("goForward");
+        }
+    }
+
+    private void ShowSecondary(string? value)
+    {
+        if (Guid.TryParse(value, out var id))
+        {
+            Show(id, secondary: true);
+        }
+    }
+
+    private void ToggleSplit()
+    {
+        var enable = !state!.Split;
+        session!.Update(l =>
+        {
+            var editor = l.EditorState(ProjectId);
+            var changed = editor.SetSplit(enable);
+            if (enable && editor.Secondary is null && editor.Open.FirstOrDefault(id => id != editor.Active) is var other && other != Guid.Empty)
+            {
+                changed |= editor.OpenDocument(other, inSecondary: true);
+            }
+
+            return changed;
+        });
+        state = session.Snapshot().EditorState(ProjectId);
+        activePane = 0;
+    }
+
+    private void ToggleContinuous()
+    {
+        Guid? root = null;
+        if (state!.Continuous is null && activeNodeId is { } id && tree is not null)
+        {
+            var node = tree.Find(id)!;
+            root = tree.ChapterOf(id)?.Id
+                ?? (tree.ChildrenOf(id).Any() ? id : node.ParentId);
+        }
+
+        session!.Update(l => l.EditorState(ProjectId).SetContinuous(root));
+        state = session.Snapshot().EditorState(ProjectId);
+        activeEditor = null;
+    }
+
+    // ---------------------------------------------------------------- editor events
+
+    private void OnEditorFocused(int pane, Guid nodeId, DocumentEditor editor)
+    {
+        activePane = pane;
+        activeEditor = editor;
+        if (activeNodeId != nodeId)
+        {
+            activeNodeId = nodeId;
+            selection = null;
+            if (tree?.Find(nodeId) is { } node)
+            {
+                session!.SelectNode(ProjectId, nodeId, node.Title);
+            }
+        }
+    }
+
+    private void OnSelection(Guid nodeId, EditorSelectionState state, bool continuousView = false)
+    {
+        if (continuousView || nodeId == activeNodeId)
+        {
+            selection = state;
+        }
+    }
+
+    private void OnSaveStatus(Guid nodeId, SaveStatus status)
+    {
+        if (status == SaveStatus.Saved)
+        {
+            saveStates.Remove(nodeId);
+        }
+        else
+        {
+            saveStates[nodeId] = status;
+        }
+    }
+
+    private async Task RunCommandAsync((string Command, object? Argument) command)
+    {
+        if (activeEditor is not null)
+        {
+            await activeEditor.RunAsync(command.Command, command.Argument);
+        }
+    }
+
+    // ---------------------------------------------------------------- structure commands
+
+    private async Task SplitAtCursorAsync()
+    {
+        if (activeEditor is null || activeNodeId is not { } nodeId)
+        {
+            return;
+        }
+
+        var parts = await activeEditor.SplitAtCursorAsync();
+        if (parts is null)
+        {
+            ShowToast("Place the cursor inside the text, where the new part should begin.");
+            return;
+        }
+
+        try
+        {
+            var newId = await Runner.RunAsync<ManuscriptService, Guid>(s => s.SplitAsync(
+                nodeId, new ContentUpdate(parts.Before.Json, parts.Before.Text), new ContentUpdate(parts.After.Json, parts.After.Text)));
+            await activeEditor.SetContentAsync(parts.Before.Json);
+            session!.NotifyManuscriptChanged();
+            await ReloadTreeAsync();
+            ShowToast($"Split into “{tree!.Find(newId)?.Title}”.");
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    private async Task MergeWithNextAsync()
+    {
+        if (activeNodeId is not { } nodeId)
+        {
+            return;
+        }
+
+        try
+        {
+            if (activeEditor is not null)
+            {
+                await activeEditor.FlushAsync();
+            }
+
+            await Runner.RunAsync<ManuscriptService>(s => s.MergeWithNextAsync(nodeId));
+            generations[nodeId] = generations.GetValueOrDefault(nodeId) + 1; // reload the editor with the merged text
+            activeEditor = null;
+            session!.NotifyManuscriptChanged();
+            await ReloadTreeAsync();
+            ShowToast("Merged with the next item.");
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    private async Task NewSceneAsync()
+    {
+        if (!canEdit || tree is null)
+        {
+            return;
+        }
+
+        var current = activeNodeId is { } id ? tree.Find(id) : null;
+        Guid? parent;
+        Guid? after = null;
+        if (current?.NodeType == ManuscriptNodeType.Scene)
+        {
+            parent = current.ParentId;
+            after = current.Id;
+        }
+        else if (current is not null && current.NodeType is ManuscriptNodeType.Chapter or ManuscriptNodeType.Part or ManuscriptNodeType.Folder)
+        {
+            parent = current.Id;
+        }
+        else
+        {
+            parent = tree.Section(ManuscriptNodeType.Body).Id;
+        }
+
+        try
+        {
+            var created = await Runner.RunAsync<ManuscriptService, Guid>(s => s.CreateAsync(ProjectId, ManuscriptNodeType.Scene, parent, after));
+            session!.NotifyManuscriptChanged();
+            await ReloadTreeAsync();
+            await OpenAsync(created);
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    private void OpenFind(bool replace)
+    {
+        findOpen = true;
+        findReplace = replace;
+        _ = findBar?.FocusAsync();
+    }
+
+    private async Task StylesChangedAsync()
+    {
+        await ReloadStylesAsync();
+        session!.NotifyStylesChanged();
+    }
+
+    [JSInvokable]
+    public async Task OnShortcut(string name)
+    {
+        switch (name)
+        {
+            case "save":
+                if (activeEditor is not null)
+                {
+                    await activeEditor.FlushAsync();
+                }
+
+                ShowToast("Saved.");
+                break;
+            case "find":
+                OpenFind(false);
+                break;
+            case "replace":
+                OpenFind(true);
+                break;
+            case "newScene":
+                await NewSceneAsync();
+                break;
+            case "split":
+                await SplitAtCursorAsync();
+                break;
+            case "toggleSplit":
+                ToggleSplit();
+                break;
+            case "shortcuts":
+                showShortcuts = !showShortcuts;
+                break;
+            case "back":
+                await GoBackAsync();
+                break;
+            case "forward":
+                await GoForwardAsync();
+                break;
+        }
+
+        StateHasChanged();
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private bool IsInBody(Guid? nodeId) =>
+        nodeId is { } id && tree is not null && tree.Subtree(tree.Section(ManuscriptNodeType.Body).Id).Any(n => n.Id == id);
+
+    private string KeyFor(Guid nodeId) => $"{nodeId:N}:{generations.GetValueOrDefault(nodeId)}";
+
+    private string Breadcrumb(NodeSummary node)
+    {
+        var parts = new List<string>();
+        for (var current = node.ParentId is { } p ? tree!.Find(p) : null; current is not null; current = current.ParentId is { } pp ? tree!.Find(pp) : null)
+        {
+            if (!current.NodeType.IsContainer())
+            {
+                parts.Insert(0, current.Title);
+            }
+        }
+
+        parts.Add(node.Title);
+        return string.Join(" › ", parts);
+    }
+
+    private void ShowToast(string message)
+    {
+        toast = message;
+        _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => InvokeAsync(() =>
+        {
+            if (toast == message)
+            {
+                toast = null;
+                StateHasChanged();
+            }
+        }));
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is not (WorkspaceChange.Manuscript or WorkspaceChange.Styles))
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (project is null)
+            {
+                return;
+            }
+
+            if (change == WorkspaceChange.Manuscript)
+            {
+                await ReloadTreeAsync();
+            }
+            else
+            {
+                await ReloadStylesAsync();
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        try
+        {
+            if (shortcutsHandle is not null)
+            {
+                await shortcutsHandle.InvokeVoidAsync("dispose");
+                await shortcutsHandle.DisposeAsync();
+            }
+
+            if (shortcutsModule is not null)
+            {
+                await shortcutsModule.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        self?.Dispose();
+    }
+}

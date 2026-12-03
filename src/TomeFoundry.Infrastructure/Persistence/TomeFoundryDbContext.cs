@@ -2,8 +2,11 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Domain;
+using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
+using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
+using TomeFoundry.Domain.Styles;
 using TomeFoundry.Domain.Workspace;
 
 namespace TomeFoundry.Infrastructure.Persistence;
@@ -18,6 +21,14 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
 
     public DbSet<WorkspaceLayout> WorkspaceLayouts => Set<WorkspaceLayout>();
+
+    public DbSet<ManuscriptNode> ManuscriptNodes => Set<ManuscriptNode>();
+
+    public DbSet<ManuscriptContent> ManuscriptContents => Set<ManuscriptContent>();
+
+    public DbSet<ProjectStyle> ProjectStyles => Set<ProjectStyle>();
+
+    public DbSet<UserPreferences> UserPreferences => Set<UserPreferences>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -51,6 +62,34 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
         });
 
         modelBuilder.Entity<WorkspaceLayout>(e => e.HasIndex(l => new { l.OwnerId, l.ProjectId }));
+
+        modelBuilder.Entity<ManuscriptNode>(e =>
+        {
+            e.Property(n => n.Title).HasMaxLength(200).IsRequired();
+            e.Property(n => n.NodeType).HasConversion<string>().HasMaxLength(20);
+            e.Property(n => n.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(n => n.Summary).HasMaxLength(4000);
+            e.HasIndex(n => new { n.ProjectId, n.ParentId, n.SortOrder });
+            e.HasOne<Project>().WithMany().HasForeignKey(n => n.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ManuscriptContent>(e =>
+        {
+            e.HasIndex(c => c.NodeId).IsUnique().HasFilter("[IsDeleted] = 0");
+            e.HasIndex(c => c.ProjectId);
+        });
+
+        modelBuilder.Entity<ProjectStyle>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(60).IsRequired();
+            e.Property(s => s.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(s => s.Alignment).HasConversion<string>().HasMaxLength(20);
+            e.Property(s => s.FontKey).HasMaxLength(40);
+            e.Property(s => s.Color).HasMaxLength(7);
+            e.HasIndex(s => new { s.ProjectId, s.Kind, s.SortOrder });
+        });
+
+        modelBuilder.Entity<UserPreferences>(e => e.Property(p => p.Json).HasMaxLength(8000));
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(t => typeof(EntityBase).IsAssignableFrom(t.ClrType)))
         {

@@ -1,0 +1,126 @@
+@* Find and replace in the active document (catalog 2.28). *@
+<div class="tf-findbar" role="search">
+    <input class="tf-input" type="search" placeholder="Find" aria-label="Find" @ref="findInput"
+           @bind="query" @bind:event="oninput" @bind:after="FindAsync" @onkeydown="OnFindKey" />
+    <label class="tf-check" title="Match case"><input type="checkbox" @bind="caseSensitive" @bind:after="FindAsync" /> Aa</label>
+    <span class="tf-find-count" aria-live="polite">@CountText</span>
+    <button class="tf-tb-btn" title="Previous (Shift+Enter)" aria-label="Previous match" disabled="@(result.Count == 0)" @onclick="() => StepAsync(-1)">↑</button>
+    <button class="tf-tb-btn" title="Next (Enter)" aria-label="Next match" disabled="@(result.Count == 0)" @onclick="() => StepAsync(1)">↓</button>
+    @if (replaceVisible)
+    {
+        <input class="tf-input" placeholder="Replace with" aria-label="Replace with" @bind="replacement" @bind:event="oninput" disabled="@ReadOnly" />
+        <button class="tf-btn tf-btn-small" disabled="@(ReadOnly || result.Count == 0)" @onclick="ReplaceAsync">Replace</button>
+        <button class="tf-btn tf-btn-small" disabled="@(ReadOnly || result.Count == 0)" @onclick="ReplaceAllAsync">Replace all</button>
+    }
+    else
+    {
+        <button class="tf-btn tf-btn-small" title="Show replace (Ctrl+H)" @onclick="() => replaceVisible = true">Replace…</button>
+    }
+    <button class="tf-icon-btn" title="Close (Esc)" aria-label="Close find" @onclick="CloseAsync">✕</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Func<DocumentEditor?> Editor { get; set; } = default!;
+
+    [Parameter]
+    public bool ShowReplace { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnMessage { get; set; }
+
+    private ElementReference findInput;
+    private string query = "";
+    private string replacement = "";
+    private bool caseSensitive;
+    private FindResult result = new();
+    private bool replaceVisible;
+    private bool lastShowReplace;
+
+    // The parent asks for the replace controls (Ctrl+H); once shown they stay until the bar closes. Kept as own state
+    // so the parent re-rendering (which happens on every cursor move) doesn't reset them.
+    protected override void OnParametersSet()
+    {
+        if (ShowReplace && !lastShowReplace)
+        {
+            replaceVisible = true;
+        }
+
+        lastShowReplace = ShowReplace;
+    }
+
+    private string CountText => query.Length == 0 ? "" : result.Count == 0 ? "No matches" : $"{result.Index + 1} of {result.Count}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await findInput.FocusAsync();
+        }
+    }
+
+    public async Task FocusAsync() => await findInput.FocusAsync();
+
+    private async Task FindAsync()
+    {
+        if (Editor() is { } editor)
+        {
+            result = await editor.FindAsync(query, caseSensitive);
+        }
+    }
+
+    private async Task StepAsync(int direction)
+    {
+        if (Editor() is { } editor)
+        {
+            result = await editor.FindStepAsync(direction);
+        }
+    }
+
+    private async Task ReplaceAsync()
+    {
+        if (Editor() is { } editor)
+        {
+            result = await editor.ReplaceCurrentAsync(replacement);
+        }
+    }
+
+    private async Task ReplaceAllAsync()
+    {
+        if (Editor() is { } editor)
+        {
+            var count = await editor.ReplaceAllAsync(replacement);
+            result = await editor.FindAsync(query, caseSensitive);
+            await OnMessage.InvokeAsync($"Replaced {count} {(count == 1 ? "match" : "matches")}.");
+        }
+    }
+
+    private async Task OnFindKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await StepAsync(e.ShiftKey ? -1 : 1);
+        }
+        else if (e.Key == "Escape")
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (Editor() is { } editor)
+        {
+            await editor.ClearFindAsync();
+            await editor.FocusAsync();
+        }
+
+        await OnClose.InvokeAsync();
+    }
+}

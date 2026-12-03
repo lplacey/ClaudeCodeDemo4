@@ -63,13 +63,55 @@ async function waitForPanelPage(context, panelId) {
       await page.fill('.tf-form label:has-text("Title") input', 'Desktop Draft');
       await page.fill('.tf-form label:has-text("Genre") input', 'Thriller');
       await page.click('button:has-text("Create project")');
-      await page.waitForURL(/\/projects\/[0-9a-f-]{36}$/);
+      await page.waitForURL(/\/projects\/[0-9a-f-]{36}\/write/);
+      const projectId = page.url().split('/projects/')[1].split('/')[0];
+      await page.waitForSelector('.tf-pane .tf-prose');
+
+      // Writing in WebView2: typing, a formatting shortcut, autosave and find.
+      await page.click('.tf-pane .tf-prose');
+      await page.keyboard.type('Rain on the desktop window. ');
+      await page.keyboard.press('Control+b');
+      await page.keyboard.type('Bold words');
+      await page.keyboard.press('Control+b');
+      await page.waitForFunction(() => document.querySelector('[data-testid=save-state]')?.textContent.includes('All changes saved'), null, { timeout: 15000 });
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('.tf-pane .tf-prose strong')?.textContent === 'Bold words', null, { timeout: 15000 });
+      check('desktop: writing with formatting autosaves in WebView2', true);
+      await page.click('.tf-pane .tf-prose');
+      await page.keyboard.press('Control+f');
+      await page.waitForSelector('.tf-findbar', { timeout: 5000 });
+      await page.fill('.tf-findbar input[type=search]', 'rain');
+      await page.waitForFunction(() => document.querySelector('.tf-find-count')?.textContent.includes('1 of 1'));
+      check("desktop: Ctrl+F opens the app's find bar (not WebView2's)", true);
+      await page.keyboard.press('Escape');
+
+      // A detached Chapters panel is a native window that opens documents in the main window.
+      await page.click('.tf-left [data-panel-id=chapters] [data-tf-popout]');
+      const chapters = await waitForPanelPage(context, 'chapters');
+      await chapters.waitForSelector('[data-testid=manuscript-tree] .tf-tree-title');
+      await chapters.click('[data-testid=manuscript-tree] .tf-tree-row:has(.tf-tree-title:text-is("Chapter 1"))');
+      await page.waitForFunction(() => document.querySelector('[data-testid=scene-details-title]')?.value === 'Chapter 1', null, { timeout: 10000 });
+      check('desktop: detached Chapters window opens documents in the main window', true);
+      await chapters.click('button:has-text("Dock back")');
+      await page.waitForSelector('.tf-left [data-panel-id=chapters]', { state: 'attached', timeout: 10000 });
+
+      await page.goto(`${base}/projects/${projectId}`);
+      await page.waitForSelector('.tf-form');
       await page.setInputFiles('input[type=file]', coverPath);
       const img = await page.waitForSelector('[data-testid=cover-image]', { timeout: 15000 });
       await page.waitForFunction(el => el.complete && el.naturalWidth > 0, img);
       check('desktop: project created and cover stored in the file store', true);
 
-      await page.dragAndDrop('.tf-left [data-panel-id=characters] .tf-panel-header', '.tf-right [data-panel-id=notes] .tf-panel-header');
+      // On-screen mouse drag (Playwright's dragAndDrop scrolls the tall sidebar mid-drag, which cancels it).
+      await page.$$eval('.tf-sidebar-body', bodies => bodies.forEach(b => { b.scrollTop = 0; }));
+      await page.locator('.tf-left [data-panel-id=characters] .tf-panel-header').scrollIntoViewIfNeeded();
+      const from = await page.locator('.tf-left [data-panel-id=characters] .tf-panel-header').boundingBox();
+      const to = await page.locator('.tf-right [data-panel-id=scene-details] .tf-panel-header').boundingBox(); // on screen (lower headers can be below the window)
+      await page.mouse.move(from.x + 60, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 64, from.y + from.height / 2 + 4, { steps: 2 });
+      await page.mouse.move(to.x + 60, to.y + to.height / 2, { steps: 40 }); // smooth, like a real hand
+      await page.mouse.up();
       await page.waitForFunction(() => document.querySelector('.tf-right [data-panel-id=characters]'));
       check('desktop: Characters dragged to the right sidebar', true, (await ids(page, 'right')).join(','));
 

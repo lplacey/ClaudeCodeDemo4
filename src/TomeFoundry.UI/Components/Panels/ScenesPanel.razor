@@ -1,0 +1,261 @@
+@inherits PanelBase
+@implements IAsyncDisposable
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+
+@* The scenes of the current chapter (catalog 3.4, 3.12, 3.14): reorder by dragging, set status, open. *@
+<div class="tf-scenes-panel">
+    @if (container is null || tree is null)
+    {
+        <p class="tf-muted">Open a chapter or scene to see its scenes.</p>
+    }
+    else
+    {
+        <div class="tf-scenes-header">
+            <span class="tf-scenes-chapter" title="@container.Title">@NodeIcons.For(container.NodeType) @container.Title</span>
+            <span class="tf-muted">@tree.TotalWords(container.Id).ToString("N0") words</span>
+        </div>
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+        @if (scenes.Count == 0)
+        {
+            <p class="tf-muted">No scenes yet.</p>
+        }
+        <ol class="tf-scene-list" @ref="listElement" data-testid="scene-list">@foreach (var scene in scenes)
+            {
+                <li class="tf-scene-item @(scene.Id == selectedId ? "is-selected" : "")" data-item-id="@scene.Id" @key="scene.Id" @onclick="() => Open(scene)">
+                    <div class="tf-scene-line">
+                        <span class="tf-status-dot tf-status-@scene.Status.ToString().ToLowerInvariant()" aria-hidden="true"></span>
+                        <span class="tf-scene-title">@scene.Title</span>
+                        <span class="tf-tree-words">@scene.WordCount.ToString("N0")</span>
+                    </div>
+                    @if (canEdit)
+                    {
+                        <select class="tf-scene-status" aria-label="@($"Status of {scene.Title}")" value="@scene.Status"
+                                @onclick:stopPropagation="true" @onchange="e => SetStatusAsync(scene, e.Value as string)">
+                            @foreach (var status in Enum.GetValues<NodeStatus>())
+                            {
+                                <option value="@status">@NodeIcons.Label(status)</option>
+                            }
+                        </select>
+                    }
+                </li>
+            }</ol>
+        @if (canEdit)
+        {
+            <button class="tf-btn tf-btn-small" @onclick="AddSceneAsync">+ Scene</button>
+        }
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private Guid? projectId;
+    private ManuscriptTree? tree;
+    private NodeSummary? container;
+    private List<NodeSummary> scenes = [];
+    private Guid? selectedId;
+    private bool canEdit;
+    private string? error;
+    private ElementReference listElement;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ScenesPanel>? self;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (container is null || !canEdit || scenes.Count == 0)
+        {
+            return;
+        }
+
+        if (module is null)
+        {
+            self = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+        }
+
+try
+        {
+            await module.InvokeVoidAsync("bindList", listElement, self);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The panel or window closed during the render.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var context = session!.Context;
+        selectedId = context.NodeId;
+        if (context.ProjectId is not { } pid)
+        {
+            projectId = null;
+            tree = null;
+            container = null;
+            return;
+        }
+
+        try
+        {
+            if (pid != projectId)
+            {
+                var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+            }
+
+            projectId = pid;
+            tree = await Runner.RunAsync<ManuscriptService, ManuscriptTree>(s => s.GetTreeAsync(pid));
+            container = ContainerFor(context.NodeId);
+            scenes = container is null ? [] : tree.ChildrenOf(container.Id).Where(n => n.NodeType == ManuscriptNodeType.Scene).ToList();
+        }
+        catch (NotFoundException)
+        {
+            tree = null;
+            container = null;
+        }
+    }
+
+    /// <summary>The chapter of the selected item; for a scene outside any chapter, its parent.</summary>
+    private NodeSummary? ContainerFor(Guid? nodeId)
+    {
+        if (nodeId is not { } id || tree!.Find(id) is not { } node)
+        {
+            return null;
+        }
+
+        if (tree.ChapterOf(id) is { } chapter)
+        {
+            return chapter;
+        }
+
+        if (node.NodeType == ManuscriptNodeType.Scene && node.ParentId is { } parent)
+        {
+            return tree.Find(parent);
+        }
+
+        return node.NodeType is ManuscriptNodeType.Part or ManuscriptNodeType.Folder or ManuscriptNodeType.Body ? node : null;
+    }
+
+    private void Open(NodeSummary scene)
+    {
+        selectedId = scene.Id;
+        session!.SelectNode(projectId!.Value, scene.Id, scene.Title, open: true);
+    }
+
+    [JSInvokable]
+    public async Task OnItemMoved(string itemId, int index)
+    {
+        if (Guid.TryParse(itemId, out var id) && container is not null)
+        {
+            // Scenes may share the list with other item types; translate the position among scenes into one among all children.
+            var siblings = tree!.ChildrenOf(container.Id).ToList();
+            var withoutItem = scenes.Where(s => s.Id != id).ToList();
+            var target = index < withoutItem.Count ? siblings.FindIndex(s => s.Id == withoutItem[index].Id) : siblings.Count;
+            var current = siblings.FindIndex(s => s.Id == id);
+            if (current >= 0 && current < target)
+            {
+                target--;
+            }
+
+            await RunAsync(s => s.MoveAsync(id, container.Id, target));
+        }
+    }
+
+    private Task SetStatusAsync(NodeSummary scene, string? value) =>
+        Enum.TryParse<NodeStatus>(value, out var status) ? RunAsync(s => s.SetStatusAsync(scene.Id, status)) : Task.CompletedTask;
+
+    private async Task AddSceneAsync()
+    {
+        if (container is null)
+        {
+            return;
+        }
+
+        var after = scenes.LastOrDefault()?.Id;
+        Guid created = Guid.Empty;
+        await RunAsync(async s => created = await s.CreateAsync(projectId!.Value, ManuscriptNodeType.Scene, container.Id, after));
+        if (tree?.Find(created) is { } node)
+        {
+            Open(node);
+        }
+    }
+
+    private async Task RunAsync(Func<ManuscriptService, Task> change)
+    {
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            ClearErrorLater(ex.Message);
+        }
+        finally
+        {
+            await LoadAsync();
+            session!.NotifyManuscriptChanged();
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Messages (for example a refused move) clear themselves after a few seconds.</summary>
+    private void ClearErrorLater(string message) =>
+        _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => InvokeAsync(() =>
+        {
+            if (error == message)
+            {
+                error = null;
+                StateHasChanged();
+            }
+        }));
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Manuscript or WorkspaceChange.Context)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+}

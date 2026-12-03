@@ -27,8 +27,8 @@ public sealed class PanelRegistry
         Panels =
         [
             new("project-explorer", "Project Explorer", "📁", typeof(ProjectExplorerPanel), PanelDock.Left, "Phase 0", "Browse and open your projects."),
-            new("chapters", "Chapters", "📖", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.0", "The chapter tree of the open manuscript."),
-            new("scenes", "Scenes", "🎬", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.0", "Scenes within the selected chapter."),
+            new("chapters", "Chapters", "📖", typeof(ManuscriptPanel), PanelDock.Left, "Phase 1.0", "The manuscript tree: parts, chapters, scenes and front/back matter."),
+            new("scenes", "Scenes", "🎬", typeof(ScenesPanel), PanelDock.Left, "Phase 1.0", "Scenes within the selected chapter."),
             new("characters", "Characters", "👤", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.5", "Character list from the Story Bible."),
             new("locations", "Locations", "📍", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.5", "Location list from the Story Bible."),
             new("plotlines", "Plotlines", "🧵", typeof(PlaceholderPanel), PanelDock.Left, "Phase 2", "Plots, subplots and story arcs."),

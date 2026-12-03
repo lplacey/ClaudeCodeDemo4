@@ -1,0 +1,54 @@
+@* Keyboard shortcuts reference (catalog 15.17). On macOS/iPad keyboards, Ctrl is ⌘. *@
+<div class="tf-dialog-backdrop" @onclick="OnClose">
+    <div class="tf-dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" @onclick:stopPropagation="true">
+        <header class="tf-dialog-header">
+            <h2>Keyboard shortcuts</h2>
+            <button class="tf-icon-btn" aria-label="Close" @onclick="OnClose">✕</button>
+        </header>
+        <div class="tf-shortcuts">
+            @foreach (var (group, items) in Groups)
+            {
+                <section>
+                    <h3>@group</h3>
+                    <dl>
+                        @foreach (var (keys, action) in items)
+                        {
+                            <dt><kbd>@keys</kbd></dt>
+                            <dd>@action</dd>
+                        }
+                    </dl>
+                </section>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    public static readonly (string Group, (string Keys, string Action)[] Items)[] Groups =
+    [
+        ("Writing", [
+            ("Ctrl+B / Ctrl+I / Ctrl+U", "Bold, italic, underline"),
+            ("Ctrl+Shift+S", "Strikethrough"),
+            ("Ctrl+Shift+H", "Highlight"),
+            ("Ctrl+Alt+1 / 2 / 3", "Heading 1, 2, 3"),
+            ("Ctrl+Alt+0", "Normal text"),
+            ("Ctrl+Shift+7 / 8", "Numbered / bulleted list"),
+            ("Ctrl+Shift+B", "Block quote"),
+            ("Ctrl+Shift+L / E / R / J", "Align left, center, right, justify"),
+            ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
+        ]),
+        ("Documents", [
+            ("Ctrl+S", "Save now (changes also save automatically)"),
+            ("Ctrl+F", "Find"),
+            ("Ctrl+H", "Find and replace"),
+            ("Ctrl+Alt+N", "New scene after this one"),
+            ("Ctrl+Shift+K", "Split at the cursor"),
+            ("Ctrl+\\", "Split screen on or off"),
+            ("Alt+← / Alt+→", "Back / forward through documents"),
+            ("Ctrl+/", "Show this list"),
+        ]),
+    ];
+}
