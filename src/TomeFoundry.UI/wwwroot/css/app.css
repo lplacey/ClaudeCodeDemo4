@@ -132,23 +132,24 @@ h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
     height: 100%; overflow-y: auto; background: var(--tf-surface);
 }
 
-/* Slide-out and collapsed: the body floats over the editor next to the rail. */
-.tf-sidebar.mode-slideout .tf-sidebar-body,
-.tf-sidebar.mode-collapsed .tf-sidebar-body {
+/*
+  Unpinned: only the icon rail shows. Hovering it slides the full sidebar out from the window edge on top of
+  the rail (and over the editor); moving the pointer off slides it back, revealing the rail again.
+  Visibility switches off only after the slide-back finishes, so the hidden sidebar can't catch clicks.
+*/
+.tf-sidebar.mode-slideout .tf-sidebar-body {
     position: absolute; top: 0; bottom: 0; width: var(--tf-width);
-    box-shadow: var(--tf-shadow); visibility: hidden; opacity: 0;
-    transition: opacity .12s ease, transform .12s ease;
+    box-shadow: var(--tf-shadow); visibility: hidden;
+    transition: transform .2s ease, visibility 0s linear .2s;
 }
-.tf-sidebar.tf-left.mode-slideout .tf-sidebar-body,
-.tf-sidebar.tf-left.mode-collapsed .tf-sidebar-body { left: var(--tf-rail); transform: translateX(-8px); }
-.tf-sidebar.tf-right.mode-slideout .tf-sidebar-body,
-.tf-sidebar.tf-right.mode-collapsed .tf-sidebar-body { right: var(--tf-rail); transform: translateX(8px); }
+.tf-sidebar.tf-left.mode-slideout .tf-sidebar-body { left: 0; transform: translateX(-100%); }
+.tf-sidebar.tf-right.mode-slideout .tf-sidebar-body { right: 0; transform: translateX(100%); }
 
 .tf-sidebar.mode-slideout:hover .tf-sidebar-body,
-.tf-sidebar.mode-slideout:focus-within .tf-sidebar-body,
 .tf-sidebar.is-open .tf-sidebar-body,
 body.tf-dragging .tf-sidebar .tf-sidebar-body {
-    visibility: visible; opacity: 1; transform: none;
+    visibility: visible; transform: none;
+    transition: transform .2s ease, visibility 0s;
 }
 
 .tf-sidebar-header {
@@ -290,9 +291,8 @@ body.tf-resizing { cursor: col-resize; user-select: none; }
     .tf-sidebar.tf-right { right: 0; transform: translateX(105%); }
     .tf-sidebar.is-open { transform: none; }
     .tf-sidebar .tf-rail, .tf-resizer { display: none; }
-    .tf-sidebar.mode-slideout .tf-sidebar-body,
-    .tf-sidebar.mode-collapsed .tf-sidebar-body {
-        position: static; width: auto; box-shadow: none; visibility: visible; opacity: 1; transform: none;
+    .tf-sidebar.mode-slideout .tf-sidebar-body {
+        position: static; width: auto; box-shadow: none; visibility: visible; transform: none; transition: none;
     }
 }
 

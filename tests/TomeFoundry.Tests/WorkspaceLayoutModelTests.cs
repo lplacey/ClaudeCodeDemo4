@@ -70,7 +70,7 @@ public sealed class WorkspaceLayoutModelTests
         model.Detach("notes", new WindowBounds(1, 2, 300, 400));
         model.SetCollapsed("research", true);
         model.SetSidebarMode(PanelDock.Left, SidebarMode.SlideOut);
-        model.SetSidebarMode(PanelDock.Right, SidebarMode.Collapsed);
+        model.SetSidebarMode(PanelDock.Right, SidebarMode.SlideOut);
         model.SetSidebarWidth(PanelDock.Left, 333);
 
         var restored = WorkspaceLayoutModel.Deserialize(model.Serialize(), registry);
@@ -81,6 +81,18 @@ public sealed class WorkspaceLayoutModelTests
         Assert.True(restored.Find("research")!.Collapsed);
         Assert.Equal(PanelDock.Detached, restored.Find("notes")!.Dock);
         Assert.Contains("\"SlideOut\"", model.Serialize());
+    }
+
+    [Fact]
+    public void RetiredCollapsedModeLoadsAsUnpinned()
+    {
+        var model = WorkspaceLayoutModel.Deserialize("""{"Left":{"Mode":"Collapsed","Width":320},"Right":{"Mode":"Pinned"}}""", registry);
+
+        Assert.Equal(SidebarMode.SlideOut, model.Left.Mode);
+        Assert.Equal(320, model.Left.Width);
+        Assert.Equal(SidebarMode.Pinned, model.Right.Mode);
+        Assert.True(model.SetSidebarMode(PanelDock.Right, SidebarMode.Collapsed));
+        Assert.Equal(SidebarMode.SlideOut, model.Right.Mode);
     }
 
     [Theory]

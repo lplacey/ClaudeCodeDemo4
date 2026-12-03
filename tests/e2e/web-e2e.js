@@ -93,30 +93,46 @@ const ids = async (page, side) =>
     await page.click('.tf-left [data-panel-id=research] .tf-panel-toggle');
     await page.waitForSelector('.tf-left [data-panel-id=research]:not(.is-collapsed)');
 
-    // ---- sidebar modes ----
+    // ---- sidebar modes: pinned (always open) or unpinned (icon rail; the sidebar slides out over it on hover) ----
+    const arrowButtons = await page.$$eval('.tf-sidebar button', els => els.filter(b => /[«»]/.test(b.textContent)).length);
+    check('no double-arrow buttons on pinned sidebars', arrowButtons === 0, `${arrowButtons} found`);
     await page.click('.tf-left .tf-sidebar-header button[title^="Unpin"]');
     await page.waitForSelector('.tf-shell.left-slideout');
     await page.mouse.move(700, 500);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(400);
     const hiddenBody = await page.$eval('.tf-left .tf-sidebar-body', el => getComputedStyle(el).visibility);
+    const railArrows = await page.$$eval('.tf-sidebar button', els => els.filter(b => /[«»]/.test(b.textContent)).length);
+    check('no double-arrow buttons on the unpinned icon rail', railArrows === 0, `${railArrows} found`);
     await page.hover('.tf-left .tf-rail');
-    await page.waitForTimeout(300);
-    const hoverBody = await page.$eval('.tf-left .tf-sidebar-body', el => getComputedStyle(el).visibility);
-    const mainLeft = await page.$eval('.tf-main', el => Math.round(el.getBoundingClientRect().left));
-    check('unpinned sidebar slides out on hover and gives the editor space', hiddenBody === 'hidden' && hoverBody === 'visible' && mainLeft <= 50,
-      `hidden=${hiddenBody} hover=${hoverBody} mainLeft=${mainLeft}`);
+    await page.waitForTimeout(400);
+    const open = await page.evaluate(() => {
+      const body = document.querySelector('.tf-left .tf-sidebar-body').getBoundingClientRect();
+      const rail = document.querySelector('.tf-left .tf-rail').getBoundingClientRect();
+      return {
+        visibility: getComputedStyle(document.querySelector('.tf-left .tf-sidebar-body')).visibility,
+        coversRail: Math.round(body.left) <= Math.round(rail.left) && body.right >= rail.right,
+        width: Math.round(body.width),
+        mainLeft: Math.round(document.querySelector('.tf-main').getBoundingClientRect().left),
+        panelIcons: document.querySelectorAll('.tf-left .tf-sidebar-body .tf-panel').length,
+      };
+    });
+    check('unpinned sidebar slides out on hover, covering the icon rail', hiddenBody === 'hidden' && open.visibility === 'visible' && open.coversRail && open.width === 300,
+      JSON.stringify({ hiddenBody, ...open }));
+    check('unpinned sidebar leaves the editor its space', open.mainLeft <= 50, `mainLeft=${open.mainLeft}`);
     await page.screenshot({ path: path.join(shotDir, '03-left-slideout-open.png') });
-    await page.click('.tf-left .tf-sidebar-header button[title^="Collapse"]');
-    await page.waitForSelector('.tf-shell.left-collapsed');
     await page.mouse.move(700, 500);
-    await page.waitForTimeout(300);
-    check('collapsed sidebar stays hidden without a click', (await page.$eval('.tf-left .tf-sidebar-body', el => getComputedStyle(el).visibility)) === 'hidden');
+    await page.waitForTimeout(500);
+    const closed = await page.evaluate(() => ({
+      visibility: getComputedStyle(document.querySelector('.tf-left .tf-sidebar-body')).visibility,
+      railVisible: getComputedStyle(document.querySelector('.tf-left .tf-rail')).display !== 'none',
+    }));
+    check('moving off slides it back and reveals the icon rail', closed.visibility === 'hidden' && closed.railVisible, JSON.stringify(closed));
     await page.click('.tf-left .tf-rail button[title="Characters"]');
     await page.waitForSelector('.tf-left.is-open');
-    check('clicking a rail icon opens the collapsed sidebar', true);
+    check('clicking a rail icon opens the sidebar', true);
     await page.click('.tf-left .tf-sidebar-header button[title^="Pin"]');
     await page.waitForSelector('.tf-shell.left-pinned');
-    check('sidebar can be pinned again', true);
+    check('sidebar can be pinned again from the slid-out sidebar', true);
 
     // ---- reorder within a sidebar (regression: a moved panel used to snap back unless it was the last one) ----
     const original = await ids(page, 'left');

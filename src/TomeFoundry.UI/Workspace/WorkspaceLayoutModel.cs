@@ -8,10 +8,10 @@ public enum SidebarMode
     /// <summary>Docked; the sidebar takes space from the editor.</summary>
     Pinned,
 
-    /// <summary>An icon rail; the sidebar slides out over the editor on hover and hides again.</summary>
+    /// <summary>Unpinned: an icon rail; the full sidebar slides out over it on hover and slides back when the pointer leaves.</summary>
     SlideOut,
 
-    /// <summary>An icon rail; the sidebar slides out only when an icon is clicked.</summary>
+    /// <summary>Retired mode, kept only so saved layouts still load; <see cref="WorkspaceLayoutModel.Normalize"/> turns it into <see cref="SlideOut"/>.</summary>
     Collapsed,
 }
 
@@ -194,6 +194,7 @@ public sealed class WorkspaceLayoutModel
     public bool SetSidebarMode(PanelDock dock, SidebarMode mode)
     {
         var sidebar = Sidebar(dock);
+        mode = mode == SidebarMode.Collapsed ? SidebarMode.SlideOut : mode;
         if (sidebar.Mode == mode)
         {
             return false;
@@ -223,6 +224,10 @@ public sealed class WorkspaceLayoutModel
         Right ??= new SidebarSettings();
         Left.Width = Math.Clamp(Left.Width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);
         Right.Width = Math.Clamp(Right.Width, SidebarSettings.MinWidth, SidebarSettings.MaxWidth);
+        foreach (var sidebar in new[] { Left, Right }.Where(s => s.Mode == SidebarMode.Collapsed))
+        {
+            sidebar.Mode = SidebarMode.SlideOut;
+        }
 
         Panels = (Panels ?? [])
             .Where(p => p is not null && registry.Find(p.PanelId) is not null)
