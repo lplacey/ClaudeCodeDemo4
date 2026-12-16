@@ -8,6 +8,7 @@
 @code {
     private WorkspaceSession? session;
     private IJSObjectReference? module;
+    private bool applied;
 
     protected override async Task OnInitializedAsync()
     {
@@ -17,15 +18,22 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && session is not null)
+        // The first render can happen while the session is still loading (a cold start reads preferences from the
+        // database), so the module is imported regardless and the preferences are applied once the session is there.
+        if (firstRender)
         {
             module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/appearance.js");
+        }
+
+        if (module is not null && session is not null && !applied)
+        {
+            applied = true;
             await ApplyAsync();
         }
     }
 
     private Task ApplyAsync() =>
-        module is null ? Task.CompletedTask : module.InvokeVoidAsync("applyPreferences", Appearance.ToClient(session!.Preferences)).AsTask();
+        module is null || session is null ? Task.CompletedTask : module.InvokeVoidAsync("applyPreferences", Appearance.ToClient(session.Preferences)).AsTask();
 
     private void OnChanged(WorkspaceChange change)
     {

@@ -136,6 +136,8 @@ h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
     grid-template-rows: var(--tf-topbar) minmax(0, 1fr);
     height: 100vh;
     height: 100dvh;
+    /* The collapsed right slide-out waits just past the window's right edge; without clipping it would make the page scroll sideways. */
+    overflow: clip;
 }
 .tf-shell.left-pinned { --tf-left-col: var(--tf-left-width); }
 .tf-shell.right-pinned { --tf-right-col: var(--tf-right-width); }

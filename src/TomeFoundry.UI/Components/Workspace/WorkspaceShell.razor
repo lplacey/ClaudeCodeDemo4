@@ -26,7 +26,7 @@ else
             </button>
             <a class="tf-btn tf-btn-primary tf-new-project" href="/projects/new">New project</a>
             <button class="tf-icon-btn" title="@ThemeTitle" aria-label="@ThemeTitle" data-testid="theme-toggle" @onclick="CycleThemeAsync">@ThemeGlyph</button>
-            <a class="tf-icon-btn" href="/settings" title="Settings" aria-label="Settings">⚙</a>
+            <a class="tf-icon-btn" href="@SettingsHref" title="@SettingsTitle" aria-label="@SettingsTitle" data-testid="settings-toggle">⚙</a>
             <button class="tf-icon-btn tf-mobile-only" title="Details" aria-label="Toggle details" @onclick="() => ToggleOpen(PanelDock.Right)">☷</button>
         </header>
 
@@ -101,15 +101,32 @@ else
 
     private bool onWritePage;
 
-    private void UpdateRoute(string uri) =>
-        onWritePage = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0] is var path
-            && path.StartsWith("projects/", StringComparison.OrdinalIgnoreCase) && path.EndsWith("/write", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The settings button toggles: on the settings page it returns to the screen the writer came from.</summary>
+    private bool onSettingsPage;
+
+    private string returnFromSettings = "/";
+
+    private string SettingsHref => onSettingsPage ? returnFromSettings : "/settings";
+
+    private string SettingsTitle => onSettingsPage ? "Close settings" : "Settings";
+
+    private void UpdateRoute(string uri)
+    {
+        var relative = Navigation.ToBaseRelativePath(uri);
+        var path = relative.Split('?', '#')[0];
+        onWritePage = path.StartsWith("projects/", StringComparison.OrdinalIgnoreCase) && path.EndsWith("/write", StringComparison.OrdinalIgnoreCase);
+        onSettingsPage = path.Equals("settings", StringComparison.OrdinalIgnoreCase);
+        if (!onSettingsPage)
+        {
+            returnFromSettings = "/" + relative;
+        }
+    }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        var before = onWritePage;
+        var before = (onWritePage, onSettingsPage);
         UpdateRoute(e.Location);
-        if (before != onWritePage)
+        if (before != (onWritePage, onSettingsPage))
         {
             _ = InvokeAsync(StateHasChanged);
         }
