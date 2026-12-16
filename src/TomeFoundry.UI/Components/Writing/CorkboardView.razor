@@ -1,0 +1,193 @@
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@implements IAsyncDisposable
+@inject ServiceRunner Runner
+@inject IJSRuntime JS
+
+@* The corkboard (catalog 4.3, 3.21): the children of a part, chapter or the manuscript as index cards. Drag cards to
+   reorder them (by the card edges or footer), edit their synopsis on the card, and open a card's own cards or its text. *@
+<div class="tf-corkboard" data-testid="corkboard-view">
+    <nav class="tf-corkboard-path" aria-label="Corkboard location">
+        @foreach (var step in Path())
+        {
+            if (step.Id == root.Id)
+            {
+                <strong>@step.Title</strong>
+            }
+            else
+            {
+                <button class="tf-link-btn" @onclick="() => OnRootChanged.InvokeAsync(step.NodeType == ManuscriptNodeType.Body ? null : step.Id)">@step.Title</button>
+                <span aria-hidden="true">›</span>
+            }
+        }
+        <span class="tf-spacer"></span>
+        <span class="tf-muted">@Tree.TotalWords(root.Id).ToString("N0") words</span>
+    </nav>
+
+    @if (error is not null)
+    {
+        <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+    }
+
+    <div class="tf-cards" role="list" @ref="cardList">
+        @foreach (var card in cards)
+        {
+            var hasChildren = Tree.ChildrenOf(card.Id).Any();
+            <article class="tf-card tf-card-@card.Status.ToString().ToLowerInvariant() @(card.Id == ActiveNodeId ? "is-active" : "")"
+                     role="listitem" @key="card.Id" data-node-id="@card.Id" data-item-id="@(CanEdit ? card.Id.ToString() : null)">
+                <header>
+                    <span aria-hidden="true">@NodeIcons.For(card.NodeType)</span>
+                    <button class="tf-card-title" title="Open" @onclick="() => OnOpen.InvokeAsync(card.Id)">@card.Title</button>
+                </header>
+                <textarea class="tf-card-summary" placeholder="@(CanEdit ? "Synopsis…" : "")" aria-label="Synopsis of @card.Title" disabled="@(!CanEdit)"
+                          @onchange="e => SaveSummaryAsync(card, e.Value as string ?? string.Empty)">@Summaries.GetValueOrDefault(card.Id)</textarea>
+                <footer>
+                    <span title="Status">@NodeIcons.Label(card.Status)</span>
+                    <span>@Tree.TotalWords(card.Id).ToString("N0") words</span>
+                    @if (hasChildren)
+                    {
+                        <button class="tf-link-btn" title="Show the cards inside" @onclick="() => OnRootChanged.InvokeAsync(card.Id)">@Tree.ChildrenOf(card.Id).Count() cards ›</button>
+                    }
+                </footer>
+            </article>
+        }
+        @if (CanEdit && ChildType() is { } type)
+        {
+            <button class="tf-card tf-card-add" data-testid="corkboard-add" @onclick="() => AddAsync(type)">+ @ManuscriptRules.Name(type)</button>
+        }
+    </div>
+    @if (cards.Count == 0)
+    {
+        <p class="tf-muted">Nothing here yet.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ProjectId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ManuscriptTree Tree { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, string> Summaries { get; set; } = default!;
+
+    /// <summary>The item whose children are shown; null (or a missing item) shows the manuscript's top level.</summary>
+    [Parameter]
+    public Guid? RootId { get; set; }
+
+    [Parameter]
+    public Guid? ActiveNodeId { get; set; }
+
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> OnRootChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private NodeSummary root = default!;
+    private List<NodeSummary> cards = [];
+    private ElementReference cardList;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<CorkboardView>? self;
+    private string? error;
+
+    protected override void OnParametersSet()
+    {
+        root = (RootId is { } id ? Tree.Find(id) : null) is { } found && !found.NodeType.IsLeaf()
+            ? found
+            : Tree.Section(ManuscriptNodeType.Body);
+        cards = Tree.ChildrenOf(root.Id).ToList();
+    }
+
+    private IEnumerable<NodeSummary> Path()
+    {
+        var path = new List<NodeSummary>();
+        for (var node = root; node is not null; node = node.ParentId is { } p ? Tree.Find(p) : null)
+        {
+            path.Insert(0, node);
+        }
+
+        return path;
+    }
+
+    /// <summary>What a new card here is: scenes in chapters, chapters elsewhere in the manuscript.</summary>
+    private ManuscriptNodeType? ChildType() => root.NodeType switch
+    {
+        ManuscriptNodeType.Chapter => ManuscriptNodeType.Scene,
+        ManuscriptNodeType.Body or ManuscriptNodeType.Part => ManuscriptNodeType.Chapter,
+        ManuscriptNodeType.Folder => ManuscriptNodeType.Scene,
+        ManuscriptNodeType.FrontMatter or ManuscriptNodeType.BackMatter => ManuscriptNodeType.Page,
+        _ => null,
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!CanEdit || cardList.Id is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (module is null)
+            {
+                self = DotNetObjectReference.Create(this);
+                module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+            }
+
+            await module.InvokeVoidAsync("bindList", cardList, self);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The view closed during the render.
+        }
+    }
+
+    /// <summary>A card was dragged to a new position (SortableJS, the same as the Scenes panel).</summary>
+    [JSInvokable]
+    public Task OnItemMoved(string itemId, int index) =>
+        Guid.TryParse(itemId, out var id) ? RunAsync(s => s.MoveAsync(id, root.Id, index)) : Task.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+
+    private Task SaveSummaryAsync(NodeSummary card, string summary) =>
+        RunAsync(s => s.UpdateDetailsAsync(card.Id, new NodeDetailsInput { Title = card.Title, Status = card.Status, Summary = summary }));
+
+    private Task AddAsync(ManuscriptNodeType type) => RunAsync(s => s.CreateAsync(ProjectId, type, root.Id));
+
+    private async Task RunAsync(Func<ManuscriptService, Task> change)
+    {
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
+        {
+            error = ex.Message;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+}

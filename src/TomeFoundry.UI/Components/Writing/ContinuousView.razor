@@ -16,7 +16,7 @@ else
     <div class="tf-page-sheet tf-continuous">
         @foreach (var doc in documents)
         {
-            <article class="tf-continuous-doc" @key="doc.NodeId" style="--tf-doc-depth:@doc.Depth">
+            <article class="tf-continuous-doc" @key="@($"{doc.NodeId:N}:{generation}")" style="--tf-doc-depth:@doc.Depth">
                 <header class="tf-continuous-title" title="@doc.NodeType">@doc.Title</header>
                 <DocumentEditor NodeId="doc.NodeId" ReadOnly="ReadOnly" IsActive="doc.NodeId == ActiveNodeId" Typewriter="Typewriter"
                                 Placeholder="@($"Write {doc.Title}…")"
@@ -55,6 +55,15 @@ else
     private IReadOnlyList<NodeContent>? documents;
     private Guid loadedRoot;
     private string structureKey = "";
+    private int generation;
+
+    /// <summary>Recreates every editor with the text as stored (after a snapshot is restored).</summary>
+    public async Task ReloadAllAsync()
+    {
+        generation++;
+        await ReloadAsync();
+        StateHasChanged();
+    }
 
     protected override async Task OnParametersSetAsync()
     {

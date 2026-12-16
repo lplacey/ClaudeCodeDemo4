@@ -14,6 +14,21 @@ public class HostingOptions
     public HostingMode Mode { get; set; } = HostingMode.Cloud;
 }
 
+/// <summary>
+/// Bound from the "Backup" configuration section. Automatic backups (catalog 16.5) run in the desktop edition; the
+/// Docker edition is backed up from the host (deploy/linux/backup.sh, or the NAS's own snapshots).
+/// </summary>
+public class BackupOptions
+{
+    public const string Section = "Backup";
+
+    /// <summary>The JSON file holding the writer's backup settings and the last run.</summary>
+    public string SettingsPath { get; set; } = "";
+
+    /// <summary>Where backups go until the writer picks a folder.</summary>
+    public string DefaultFolder { get; set; } = "";
+}
+
 /// <summary>Bound from the "Storage" configuration section.</summary>
 public class StorageOptions
 {

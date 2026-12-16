@@ -1,0 +1,197 @@
+@inherits PanelBase
+@implements IDisposable
+@using TomeFoundry.Application.Comments
+@using TomeFoundry.Domain
+@using TomeFoundry.UI.Components.Comments
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* Comments (catalog 2.18, 10.5, 15.25) on the current document, or everywhere in the project. Clicking a comment on a
+   passage shows the passage; clicking a highlighted passage shows its comment here. *@
+<div class="tf-comments-panel" data-testid="comments-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its comments.</p>
+    }
+    else
+    {
+        <div class="tf-comments-scope" role="radiogroup" aria-label="Which comments">
+            <label class="tf-check"><input type="radio" name="@($"tf-comment-scope-{Descriptor.Id}")" checked="@(!allInProject)" @onchange="() => SetScopeAsync(false)" /> This document</label>
+            <label class="tf-check"><input type="radio" name="@($"tf-comment-scope-{Descriptor.Id}")" checked="@allInProject" data-testid="comments-all" @onchange="() => SetScopeAsync(true)" /> Whole project</label>
+            <label class="tf-check"><input type="checkbox" @bind="showResolved" @bind:after="LoadAsync" /> Resolved</label>
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        @if (!allInProject && context.NodeId is null)
+        {
+            <p class="tf-muted">Select a chapter or scene to see its comments.</p>
+        }
+        else if (comments is null)
+        {
+            <p class="tf-muted">Loading…</p>
+        }
+        else
+        {
+            @if (comments.Count == 0)
+            {
+                <p class="tf-muted">No @(showResolved ? "" : "open ")comments@(allInProject ? " in this project" : $" on “{context.NodeTitle}”").</p>
+            }
+
+            <div class="tf-comment-list" data-testid="comment-list">
+                @foreach (var comment in comments)
+                {
+                    <CommentCard @key="comment.Id" Comment="comment" CanAnnotate="canAnnotate" IsActive="comment.Id == activeId" ShowTarget="allInProject"
+                                 OnChanged="ChangedAsync" OnSelect="Select" />
+                }
+            </div>
+
+            @if (canAnnotate && !allInProject && context.NodeId is not null)
+            {
+                <form class="tf-comment-new" @onsubmit="AddAsync" @onsubmit:preventDefault="true">
+                    <textarea class="tf-input" rows="2" placeholder="Comment on “@context.NodeTitle”…" aria-label="New comment" data-testid="comment-new"
+                              @bind="draft" @bind:event="oninput"></textarea>
+                    <button class="tf-btn tf-btn-small tf-btn-primary" type="submit" disabled="@string.IsNullOrWhiteSpace(draft)">Comment</button>
+                </form>
+                <p class="tf-muted tf-comment-hint">To comment on a passage, select it and press 💬 in the writing toolbar (Ctrl+Alt+M).</p>
+            }
+        }
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private EditorContext context = EditorContext.Empty;
+    private Guid? projectId;
+    private bool canAnnotate;
+    private bool allInProject;
+    private bool showResolved;
+    private IReadOnlyList<CommentSummary>? comments;
+    private Guid? activeId;
+    private string draft = "";
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        session.CommentClicked += OnCommentClicked;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        context = session!.Context;
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            canAnnotate = false;
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canAnnotate = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Annotate);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (projectId is not { } id || (!allInProject && context.NodeId is null))
+        {
+            comments = null;
+            return;
+        }
+
+        try
+        {
+            comments = allInProject
+                ? await Runner.RunAsync<CommentService, IReadOnlyList<CommentSummary>>(s => s.ListAsync(id, includeResolved: showResolved))
+                : await Runner.RunAsync<CommentService, IReadOnlyList<CommentSummary>>(s => s.ListAsync(id, ContentTarget.Manuscript, context.NodeId, showResolved));
+        }
+        catch (NotFoundException)
+        {
+            comments = [];
+        }
+    }
+
+    private Task SetScopeAsync(bool all)
+    {
+        allInProject = all;
+        return LoadAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        try
+        {
+            await Runner.RunAsync<CommentService, Guid>(s => s.AddAsync(projectId!.Value, ContentTarget.Manuscript, context.NodeId!.Value, draft));
+            draft = "";
+            error = null;
+            await ChangedAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ChangedAsync()
+    {
+        await LoadAsync();
+        session!.NotifyCommentsChanged();
+    }
+
+    /// <summary>Shows what the comment is about: the passage in the manuscript, or the research item or Story Bible entry beside it.</summary>
+    private void Select(CommentSummary comment)
+    {
+        activeId = comment.Id;
+        switch (comment.TargetType)
+        {
+            case ContentTarget.Manuscript:
+                session!.RequestCommentFocus(comment.ProjectId, comment.TargetId, comment.Id);
+                break;
+            case ContentTarget.Research:
+                session!.Update(l => l.EditorState(comment.ProjectId).ShowReference(comment.TargetId, ReferenceKind.Research));
+                break;
+            default:
+                session!.Update(l => l.EditorState(comment.ProjectId).ShowReference(comment.TargetId, ReferenceKind.StoryElement));
+                break;
+        }
+    }
+
+    private void OnCommentClicked(Guid commentId) => _ = InvokeAsync(() =>
+    {
+        activeId = commentId;
+        StateHasChanged();
+    });
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Comments or WorkspaceChange.Projects
+            || (change == WorkspaceChange.Context && (session!.Context.NodeId != context.NodeId || session.Context.ProjectId != projectId)))
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+            session.CommentClicked -= OnCommentClicked;
+        }
+    }
+}

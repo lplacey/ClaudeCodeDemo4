@@ -44,6 +44,12 @@ public static class AppHost
             .AddHubOptions(o => o.MaximumReceiveMessageSize = 16 * 1024 * 1024);
         services.AddApplication();
         services.AddInfrastructure(builder.Configuration);
+        if (mode == HostingMode.Desktop)
+        {
+            // Automatic backups (catalog 16.5). The Docker edition is backed up from the host instead.
+            services.AddHostedService<TomeFoundry.Infrastructure.Backup.BackupScheduler>();
+        }
+
         services.AddSingleton<PanelRegistry>();
         services.AddSingleton<WorkspaceSessionService>();
         services.AddScoped<ServiceRunner>();
@@ -97,6 +103,19 @@ public static class AppHost
         if (string.IsNullOrWhiteSpace(configuration["DataProtection:KeysRoot"]))
         {
             configuration["DataProtection:KeysRoot"] = Path.Combine(baseDir, "Keys");
+        }
+
+        if (string.IsNullOrWhiteSpace(configuration[$"{BackupOptions.Section}:SettingsPath"]))
+        {
+            configuration[$"{BackupOptions.Section}:SettingsPath"] = Path.Combine(baseDir, "backup.json");
+        }
+
+        // Desktop backups go to Documents by default, away from the app's own data folder.
+        if (string.IsNullOrWhiteSpace(configuration[$"{BackupOptions.Section}:DefaultFolder"]))
+        {
+            configuration[$"{BackupOptions.Section}:DefaultFolder"] = mode == HostingMode.Desktop
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"{AppInfo.Name} Backups")
+                : Path.Combine(baseDir, "Backups");
         }
     }
 

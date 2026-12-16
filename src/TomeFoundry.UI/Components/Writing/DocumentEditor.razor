@@ -3,10 +3,14 @@
 @inject ServiceRunner Runner
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
+@using TomeFoundry.Application.Comments
 @using TomeFoundry.Application.Manuscript
 @using TomeFoundry.Application.Research
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.Domain
 
-@* One rich-text editor for one manuscript item (or one research item's notes). Use @key with the id so a different item gets a new editor. *@
+@* One rich-text editor for one manuscript item (or the notes of a research item or Story Bible entry). Use @key with the
+   id so a different item gets a new editor. Manuscript editors highlight the passages of open comments. *@
 <div class="tf-doc @(IsActive ? "is-active" : "")" data-node-id="@NodeId">
     @if (error is not null)
     {
@@ -16,7 +20,7 @@
 </div>
 
 @code {
-    /// <summary>The manuscript item, or the research item when <see cref="Kind"/> is <see cref="EditorDocumentKind.ResearchNote"/>.</summary>
+    /// <summary>The manuscript item, research item or Story Bible entry, depending on <see cref="Kind"/>.</summary>
     [Parameter, EditorRequired]
     public Guid NodeId { get; set; }
 
@@ -50,6 +54,12 @@
 
     [Parameter]
     public EventCallback<SaveStatus> OnSaveStatusChanged { get; set; }
+
+    /// <summary>The writer clicked a commented passage.</summary>
+    [Parameter]
+    public EventCallback<Guid> OnCommentClicked { get; set; }
+
+    private WorkspaceSession? session;
 
     private ElementReference host;
     private IJSObjectReference? module;
@@ -94,7 +104,12 @@
                 contentJson,
                 editable = !ReadOnly,
                 placeholder = Placeholder ?? (ReadOnly ? "" : "Start writing…"),
-                saveUrl = Kind == EditorDocumentKind.ResearchNote ? $"/api/research/{NodeId}/content" : $"/api/manuscript/{NodeId}/content",
+                saveUrl = Kind switch
+                {
+                    EditorDocumentKind.ResearchNote => $"/api/research/{NodeId}/content",
+                    EditorDocumentKind.StoryElement => $"/api/story/{NodeId}/content",
+                    _ => $"/api/manuscript/{NodeId}/content",
+                },
                 typewriter = Typewriter,
             });
             if (disposed)
@@ -110,10 +125,23 @@
             {
                 await module.InvokeVoidAsync("focus", handle, "end");
             }
+
+            // After the focus, so a writer who has already clicked into the text keeps their caret.
+            if (Kind == EditorDocumentKind.Manuscript && !disposed)
+            {
+                session = await Sessions.GetAsync(CurrentUser.UserId);
+                session.Changed += OnSessionChanged;
+                await RefreshCommentsAsync();
+            }
         }
         catch (NotFoundException)
         {
-            error = Kind == EditorDocumentKind.ResearchNote ? "This research item no longer exists." : "This item no longer exists.";
+            error = Kind switch
+            {
+                EditorDocumentKind.ResearchNote => "This research item no longer exists.",
+                EditorDocumentKind.StoryElement => "This Story Bible entry no longer exists.",
+                _ => "This item no longer exists.",
+            };
             StateHasChanged();
         }
         catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
@@ -137,23 +165,93 @@
         }
     }
 
-    private async Task<string> LoadAsync() => Kind == EditorDocumentKind.ResearchNote
-        ? (await Runner.RunAsync<ResearchService, ResearchDetails>(s => s.GetAsync(NodeId))).ContentJson
-        : (await Runner.RunAsync<ManuscriptService, NodeContent>(s => s.GetContentAsync(NodeId))).ContentJson;
+    private async Task<string> LoadAsync() => Kind switch
+    {
+        EditorDocumentKind.ResearchNote => (await Runner.RunAsync<ResearchService, ResearchDetails>(s => s.GetAsync(NodeId))).ContentJson,
+        EditorDocumentKind.StoryElement => (await Runner.RunAsync<StoryBibleService, StoryElementDetails>(s => s.GetAsync(NodeId))).ContentJson,
+        _ => (await Runner.RunAsync<ManuscriptService, NodeContent>(s => s.GetContentAsync(NodeId))).ContentJson,
+    };
 
     /// <summary>Saves to the right service and tells every window what changed.</summary>
     private async Task SaveAsync(ContentUpdate update)
     {
-        var session = await Sessions.GetAsync(CurrentUser.UserId);
-        if (Kind == EditorDocumentKind.ResearchNote)
+        var workspace = await Sessions.GetAsync(CurrentUser.UserId);
+        switch (Kind)
         {
-            await Runner.RunAsync<ResearchService, DateTimeOffset>(s => s.SaveContentAsync(NodeId, update));
-            session.NotifyResearchChanged();
+            case EditorDocumentKind.ResearchNote:
+                await Runner.RunAsync<ResearchService, DateTimeOffset>(s => s.SaveContentAsync(NodeId, update));
+                workspace.NotifyResearchChanged();
+                break;
+            case EditorDocumentKind.StoryElement:
+                await Runner.RunAsync<StoryBibleService, DateTimeOffset>(s => s.SaveContentAsync(NodeId, update));
+                workspace.NotifyStoryBibleChanged();
+                break;
+            default:
+                await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, update));
+                workspace.NotifyManuscriptChanged();
+                break;
         }
-        else
+    }
+
+    // ---- comments (manuscript documents only)
+
+    /// <summary>Highlights the passages of this document's open comments.</summary>
+    private async Task RefreshCommentsAsync()
+    {
+        if (disposed || handle is not { } h || module is null)
         {
-            await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, update));
-            session.NotifyManuscriptChanged();
+            return;
+        }
+
+        try
+        {
+            var open = await Runner.RunAsync<CommentService, IReadOnlyList<Guid>>(s => s.OpenIdsAsync(ContentTarget.Manuscript, NodeId));
+            await module.InvokeVoidAsync("setComments", h, open, activeComment);
+        }
+        catch (NotFoundException)
+        {
+            // The document was deleted.
+        }
+    }
+
+    private Guid? activeComment;
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Comments)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                try
+                {
+                    await RefreshCommentsAsync();
+                }
+                catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+                {
+                }
+            });
+        }
+    }
+
+    /// <summary>The selected text, to quote in a new comment ("" when nothing is selected).</summary>
+    public async Task<string> GetSelectedTextAsync() =>
+        !disposed && handle is { } h && module is not null ? await module.InvokeAsync<string>("selectedText", h) : "";
+
+    /// <summary>Selects and scrolls to a comment's passage; false when it isn't in this document.</summary>
+    public async Task<bool> FocusCommentAsync(Guid commentId)
+    {
+        activeComment = commentId;
+        return !disposed && handle is { } h && module is not null && await module.InvokeAsync<bool>("focusComment", h, commentId);
+    }
+
+    [JSInvokable("OnCommentClicked")]
+    public async Task HandleCommentClicked(string commentId)
+    {
+        if (Guid.TryParse(commentId, out var id))
+        {
+            activeComment = id;
+            session?.NotifyCommentClicked(id);
+            await OnCommentClicked.InvokeAsync(id);
         }
     }
 
@@ -171,7 +269,7 @@
             await OnStatsChanged.InvokeAsync(Stats);
             await SetStatusAsync(SaveStatus.Saved);
         }
-        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
         {
             error = ex.Message;
             await SetStatusAsync(SaveStatus.Error);
@@ -277,6 +375,11 @@
     public async ValueTask DisposeAsync()
     {
         disposed = true;
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
         try
         {
             if (initialization is not null)
@@ -303,7 +406,7 @@
         {
             // The window closed; the editor's keepalive save covers the last second of typing.
         }
-        catch (Exception ex) when (ex is AppValidationException or NotFoundException or ForbiddenException)
+        catch (Exception ex) when (ex is AppValidationException or NotFoundException or ForbiddenException or ConcurrencyException)
         {
             // The item was deleted or is no longer editable.
         }

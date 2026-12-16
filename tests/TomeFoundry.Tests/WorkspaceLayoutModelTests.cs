@@ -14,8 +14,8 @@ public sealed class WorkspaceLayoutModelTests
     {
         var model = WorkspaceLayoutModel.CreateDefault(registry);
 
-        Assert.Equal(["project-explorer", "chapters", "scenes", "characters", "locations", "plotlines", "research"], Ids(model, PanelDock.Left));
-        Assert.Equal(["scene-details", "character-references", "writing-goals", "ai-assistant", "notes"], Ids(model, PanelDock.Right));
+        Assert.Equal(["project-explorer", "chapters", "scenes", "characters", "locations", "plotlines", "research", "stash"], Ids(model, PanelDock.Left));
+        Assert.Equal(["scene-details", "character-references", "writing-goals", "ai-assistant", "notes", "comments"], Ids(model, PanelDock.Right));
         Assert.Equal(SidebarMode.Pinned, model.Left.Mode);
         Assert.Equal(SidebarMode.Pinned, model.Right.Mode);
     }
@@ -27,9 +27,9 @@ public sealed class WorkspaceLayoutModelTests
 
         Assert.True(model.Move("characters", PanelDock.Right, 1));
 
-        Assert.Equal(["project-explorer", "chapters", "scenes", "locations", "plotlines", "research"], Ids(model, PanelDock.Left));
-        Assert.Equal(["scene-details", "characters", "character-references", "writing-goals", "ai-assistant", "notes"], Ids(model, PanelDock.Right));
-        Assert.Equal(Enumerable.Range(0, 6), model.PanelsIn(PanelDock.Right).Select(p => p.Order));
+        Assert.Equal(["project-explorer", "chapters", "scenes", "locations", "plotlines", "research", "stash"], Ids(model, PanelDock.Left));
+        Assert.Equal(["scene-details", "characters", "character-references", "writing-goals", "ai-assistant", "notes", "comments"], Ids(model, PanelDock.Right));
+        Assert.Equal(Enumerable.Range(0, 7), model.PanelsIn(PanelDock.Right).Select(p => p.Order));
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class WorkspaceLayoutModelTests
 
         Assert.True(model.Move("project-explorer", PanelDock.Left, 99));
         Assert.Equal("project-explorer", Ids(model, PanelDock.Left)[^1]);
-        Assert.False(model.Move("project-explorer", PanelDock.Left, 6));
+        Assert.False(model.Move("project-explorer", PanelDock.Left, 7));
         Assert.False(model.Move("unknown", PanelDock.Left, 0));
         Assert.False(model.Move("notes", PanelDock.Detached, 0));
     }

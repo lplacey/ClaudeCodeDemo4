@@ -18,8 +18,6 @@ public sealed class ProjectService(
     ISearchIndex searchIndex,
     MediaService mediaService)
 {
-    private const string SearchKind = "project";
-
     /// <summary>Projects the current user can view, favorites first, most recently updated next.</summary>
     public async Task<IReadOnlyList<ProjectSummary>> ListAsync(
         string? search = null, bool includeArchived = false, CancellationToken cancellationToken = default)
@@ -38,7 +36,7 @@ public sealed class ProjectService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var accessibleIds = await query.Select(x => x.Project.Id).ToListAsync(cancellationToken);
-            var hitIds = searchIndex.Search(search, accessibleIds).Select(h => h.ProjectId).Distinct().ToList();
+            var hitIds = searchIndex.Search(search, accessibleIds, maxResults: 500).Select(h => h.ProjectId).Distinct().ToList();
             query = query.Where(x => hitIds.Contains(x.Project.Id));
         }
 
@@ -111,7 +109,7 @@ public sealed class ProjectService(
         var project = await db.Projects.FirstAsync(p => p.Id == id, cancellationToken);
         db.Projects.Remove(project);
         await db.SaveChangesAsync(cancellationToken);
-        searchIndex.Delete(id);
+        searchIndex.DeleteProject(id);
     }
 
     public async Task<Guid> SetCoverAsync(Guid id, Stream content, string fileName, CancellationToken cancellationToken = default)
@@ -142,10 +140,7 @@ public sealed class ProjectService(
         }
     }
 
-    private void Index(Project project) =>
-        searchIndex.Upsert(new SearchDocument(
-            project.Id, project.Id, SearchKind, project.Title,
-            string.Join('\n', new[] { project.Genre, project.Author, project.Description }.Where(s => !string.IsNullOrWhiteSpace(s)))));
+    private void Index(Project project) => searchIndex.Upsert(SearchDocuments.ForProject(project));
 
     private static void Apply(ProjectInput input, Project project)
     {

@@ -1,0 +1,45 @@
+{
+  "name": "Save the Cat",
+  "description": "Blake Snyder's fifteen beats, with where each one usually falls in the book.",
+  "category": "Story structure",
+  "frontMatter": [ { "type": "Page", "title": "Title Page" } ],
+  "body": [
+    {
+      "type": "Part", "title": "Act One",
+      "children": [
+        { "type": "Chapter", "title": "Opening Image", "summary": "0–1%. A snapshot of the hero's world and problem before the story changes it.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Theme Stated", "summary": "About 5%. Someone states, often in passing, the lesson the hero will have to learn.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Setup", "summary": "1–10%. The hero's life, flaws and the people around them. Show what needs fixing.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Catalyst", "summary": "About 10%. The life-changing event that sets the story in motion.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Debate", "summary": "10–20%. The hero hesitates: should they go? What will it cost?", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Act Two",
+      "children": [
+        { "type": "Chapter", "title": "Break into Two", "summary": "About 20%. The hero chooses to act and enters an upside-down version of their world.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "B Story", "summary": "About 22%. A new relationship (love interest, friend, mentor) that carries the theme.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Fun and Games", "summary": "20–50%. The promise of the premise: the scenes readers picked the book for.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Midpoint", "summary": "About 50%. A false victory or false defeat. The stakes rise and the clock starts ticking.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Bad Guys Close In", "summary": "50–75%. External pressure grows and internal doubts or flaws pull the team apart.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "All Is Lost", "summary": "About 75%. The worst moment. Something or someone is lost, often with a whiff of death.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Dark Night of the Soul", "summary": "75–80%. The hero wallows, reflects and finally understands the theme.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Act Three",
+      "children": [
+        { "type": "Chapter", "title": "Break into Three", "summary": "About 80%. Inspired by the B story and the lesson learned, the hero finds the solution.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Finale", "summary": "80–99%. The hero executes the plan, it goes wrong, and they dig deep to win, proving they've changed.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Final Image", "summary": "99–100%. The opposite of the opening image: proof of how much has changed.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    }
+  ],
+  "backMatter": [ { "type": "Page", "title": "About the Author" } ],
+  "storyElements": [
+    { "type": "Character", "name": "Hero", "tagline": "Protagonist" },
+    { "type": "Character", "name": "B Story character", "tagline": "Carries the theme" },
+    { "type": "Character", "name": "Antagonist", "tagline": "The bad guys closing in" },
+    { "type": "Theme", "name": "Theme stated", "tagline": "The lesson the hero must learn" }
+  ]
+}

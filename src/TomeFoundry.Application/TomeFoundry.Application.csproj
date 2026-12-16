@@ -17,6 +17,11 @@
     <InternalsVisibleTo Include="TomeFoundry.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Built-in project templates (catalog 1.3, 1.20, 4.7–4.11). "NN-" in the file name sets the order in the chooser. -->
+    <EmbeddedResource Include="Templates\BuiltIn\*.json" LogicalName="TomeFoundry.Templates.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!--
     Generates AppInfo.Name / AppInfo.Id from the AppDisplayName / AppId build properties (Directory.Build.props),
     so the product name is a compile-time constant that can be changed with -p:AppDisplayName="...".

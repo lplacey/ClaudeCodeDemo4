@@ -1,0 +1,42 @@
+{
+  "name": "Three-Act Structure",
+  "description": "Setup, confrontation and resolution, with the turning points that move the story from one act to the next.",
+  "category": "Story structure",
+  "frontMatter": [ { "type": "Page", "title": "Title Page" } ],
+  "body": [
+    {
+      "type": "Part", "title": "Act I: Setup",
+      "summary": "About the first quarter. Introduce the protagonist, their world and what they want, then break that world open.",
+      "children": [
+        { "type": "Chapter", "title": "Opening", "summary": "Show the protagonist in their ordinary life. Hint at what's missing or wrong, and set the tone of the book.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Inciting Incident", "summary": "Something happens that disrupts the ordinary world and can't be ignored. The story's central question appears.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "First Plot Point", "summary": "The protagonist commits to the journey, or is forced into it. There's no way back to the old life. Act I ends here.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Act II: Confrontation",
+      "summary": "About half the book. The protagonist pursues the goal against rising opposition and is changed by it.",
+      "children": [
+        { "type": "Chapter", "title": "Rising Action", "summary": "Obstacles, allies and enemies. Each attempt teaches the protagonist something and raises the stakes.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Midpoint", "summary": "A major reversal or revelation. The protagonist stops reacting and starts acting, or learns the real nature of the problem.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Complications", "summary": "The opposition strikes back. Plans fail, relationships strain, and the cost of the goal becomes clear.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Second Plot Point", "summary": "The lowest point. Everything seems lost, until a final piece of information or resolve sets up the climax. Act II ends here.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Act III: Resolution",
+      "summary": "The last quarter. The protagonist faces the central conflict head on and the story's question is answered.",
+      "children": [
+        { "type": "Chapter", "title": "Climax", "summary": "The decisive confrontation. The protagonist uses what they've learned and the outcome is settled.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Resolution", "summary": "Show the new normal: what was won, what was lost, and how the protagonist has changed.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    }
+  ],
+  "backMatter": [ { "type": "Page", "title": "About the Author" } ],
+  "storyElements": [
+    { "type": "Character", "name": "Protagonist", "tagline": "Main character" },
+    { "type": "Character", "name": "Antagonist", "tagline": "Main opposition" },
+    { "type": "Location", "name": "The ordinary world", "tagline": "Where the story starts" },
+    { "type": "Theme", "name": "Central theme", "tagline": "What the story is really about" }
+  ]
+}

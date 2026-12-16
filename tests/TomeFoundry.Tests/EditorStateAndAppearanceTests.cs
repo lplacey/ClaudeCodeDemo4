@@ -40,6 +40,32 @@ public sealed class EditorStateAndAppearanceTests
     }
 
     [Fact]
+    public void ManuscriptViewsAndStoryBibleReferencesAreSavedAndPruned()
+    {
+        var registry = new PanelRegistry();
+        var model = WorkspaceLayoutModel.CreateDefault(registry);
+        var state = model.EditorState(A);
+        Assert.Equal(ManuscriptView.Document, state.View);
+        Assert.True(state.SetView(ManuscriptView.Corkboard));
+        Assert.False(state.SetView(ManuscriptView.Corkboard));
+        Assert.True(state.SetCorkboardRoot(B));
+        Assert.True(state.ShowReference(C, ReferenceKind.StoryElement));
+        Assert.True(state.ShowReference(C, ReferenceKind.Research)); // same id, different kind
+
+        state.ShowReference(C, ReferenceKind.StoryElement);
+        var restored = WorkspaceLayoutModel.Deserialize(model.Serialize(), registry).EditorState(A);
+        Assert.Equal((ManuscriptView.Corkboard, B, C, ReferenceKind.StoryElement), (restored.View, restored.CorkboardRoot, restored.Reference, restored.ReferenceKind));
+
+        // A corkboard item that was deleted falls back to the whole manuscript.
+        Assert.True(restored.Prune(new HashSet<Guid>()));
+        Assert.Null(restored.CorkboardRoot);
+
+        // Layouts saved before Phase 1.5 open in the document view.
+        var oldLayout = "{\"Editors\":{\"" + A + "\":{\"Open\":[]}}}";
+        Assert.Equal(ManuscriptView.Document, WorkspaceLayoutModel.Deserialize(oldLayout, registry).EditorState(A).View);
+    }
+
+    [Fact]
     public void WritingModesAreSavedWithTheLayout()
     {
         var registry = new PanelRegistry();

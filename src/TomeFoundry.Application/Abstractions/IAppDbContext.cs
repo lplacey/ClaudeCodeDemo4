@@ -1,11 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using TomeFoundry.Domain.Comments;
+using TomeFoundry.Domain.Goals;
 using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
 using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
 using TomeFoundry.Domain.Research;
+using TomeFoundry.Domain.StoryBible;
 using TomeFoundry.Domain.Styles;
+using TomeFoundry.Domain.Templates;
+using TomeFoundry.Domain.Versioning;
 using TomeFoundry.Domain.Workspace;
 
 namespace TomeFoundry.Application.Abstractions;
@@ -31,6 +36,18 @@ public interface IAppDbContext
     DbSet<ResearchItem> ResearchItems { get; }
 
     DbSet<ResearchLink> ResearchLinks { get; }
+
+    DbSet<StoryElement> StoryElements { get; }
+
+    DbSet<Comment> Comments { get; }
+
+    DbSet<Snapshot> Snapshots { get; }
+
+    DbSet<WritingSession> WritingSessions { get; }
+
+    DbSet<WritingTask> WritingTasks { get; }
+
+    DbSet<ProjectTemplate> ProjectTemplates { get; }
 
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
 

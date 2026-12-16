@@ -171,6 +171,7 @@
             @if (!isSection)
             {
                 <button role="menuitem" @onclick="() => MergeAsync(node)">Merge with next @node.NodeType.ToString().ToLowerInvariant()</button>
+                <button role="menuitem" data-testid="tree-stash" @onclick="() => StashAsync(node)">Move to the Stash</button>
                 <button role="menuitem" class="tf-menu-danger" @onclick="() => DeleteAsync(node, childCount)">Delete…</button>
             }
         </div>
@@ -356,6 +357,13 @@ try
         return RunAsync(s => s.SetFavoriteAsync(node.Id, !node.IsFavorite));
     }
 
+    /// <summary>Sets the item aside in the Stash (catalog 3.11); the Stash panel can put it back.</summary>
+    private Task StashAsync(NodeSummary node)
+    {
+        menuFor = null;
+        return RunAsync(s => s.StashAsync(node.Id));
+    }
+
     private Task MergeAsync(NodeSummary node)
     {
         menuFor = null;
@@ -381,7 +389,7 @@ try
             error = null;
             return true;
         }
-        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
         {
             error = ex.Message;
             ClearErrorLater(ex.Message);

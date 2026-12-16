@@ -102,3 +102,6 @@ public sealed record NodeContent(Guid NodeId, string Title, ManuscriptNodeType N
 public sealed record ContentUpdate(string ContentJson, string PlainText);
 
 public sealed record SaveResult(int WordCount, int CharacterCount, DateTimeOffset SavedUtc);
+
+/// <summary>A manuscript item in the Stash, with words including everything beneath it.</summary>
+public sealed record StashedNode(Guid Id, ManuscriptNodeType NodeType, string Title, int Words, string Preview, DateTimeOffset StashedUtc);

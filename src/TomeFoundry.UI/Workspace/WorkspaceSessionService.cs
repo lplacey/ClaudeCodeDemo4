@@ -22,7 +22,19 @@ public enum WorkspaceChange
     Research,
 
     Preferences,
+
+    /// <summary>A Story Bible entry was added, changed, stashed or removed.</summary>
+    StoryBible,
+
+    /// <summary>A comment was added, changed, resolved or removed.</summary>
+    Comments,
+
+    /// <summary>Goals or tasks changed.</summary>
+    Goals,
 }
+
+/// <summary>A request to show a comment's passage in the writing view.</summary>
+public sealed record CommentFocusRequest(Guid ProjectId, Guid NodeId, Guid CommentId);
 
 /// <summary>
 /// What the writer is working on: the project and, within it, the selected manuscript item.
@@ -226,6 +238,24 @@ public sealed class WorkspaceSession
     public void NotifyStylesChanged() => Changed?.Invoke(WorkspaceChange.Styles);
 
     public void NotifyResearchChanged() => Changed?.Invoke(WorkspaceChange.Research);
+
+    public void NotifyStoryBibleChanged() => Changed?.Invoke(WorkspaceChange.StoryBible);
+
+    public void NotifyCommentsChanged() => Changed?.Invoke(WorkspaceChange.Comments);
+
+    public void NotifyGoalsChanged() => Changed?.Invoke(WorkspaceChange.Goals);
+
+    /// <summary>Raised (on any thread) when a panel asks the writing view to show a comment's passage.</summary>
+    public event Action<CommentFocusRequest>? CommentFocusRequested;
+
+    /// <summary>The Comments panel (in any window) asks the main window to open the document and select the passage.</summary>
+    public void RequestCommentFocus(Guid projectId, Guid nodeId, Guid commentId) =>
+        CommentFocusRequested?.Invoke(new CommentFocusRequest(projectId, nodeId, commentId));
+
+    /// <summary>The writing view tells the Comments panel which comment the writer clicked in the text.</summary>
+    public event Action<Guid>? CommentClicked;
+
+    public void NotifyCommentClicked(Guid commentId) => CommentClicked?.Invoke(commentId);
 
     /// <summary>Applies new preferences in every window and saves them.</summary>
     public async Task UpdatePreferencesAsync(EditorPreferences updated)

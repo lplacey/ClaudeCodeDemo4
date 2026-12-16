@@ -21,6 +21,9 @@ else
                 <span class="tf-context" title="Current project">@title</span>
             }
             <span class="tf-spacer"></span>
+            <button class="tf-btn tf-quick-open" title="Search everything (Ctrl+K)" data-testid="quick-search-open" @onclick="() => quickSearchOpen = true">
+                🔍 <span class="tf-quick-label">Search</span> <kbd>Ctrl K</kbd>
+            </button>
             <a class="tf-btn tf-btn-primary tf-new-project" href="/projects/new">New project</a>
             <button class="tf-icon-btn" title="@ThemeTitle" aria-label="@ThemeTitle" data-testid="theme-toggle" @onclick="CycleThemeAsync">@ThemeGlyph</button>
             <a class="tf-icon-btn" href="/settings" title="Settings" aria-label="Settings">⚙</a>
@@ -44,6 +47,10 @@ else
         @if (toast is not null)
         {
             <div class="tf-toast" role="status" @onclick="() => toast = null">@toast</div>
+        }
+        @if (quickSearchOpen)
+        {
+            <QuickSearch OnClose="() => quickSearchOpen = false" />
         }
     </div>
 }
@@ -148,6 +155,15 @@ else
                 ShowToast("The browser blocked reopening panel windows, so they were returned to the sidebars.");
             }
         }
+    }
+
+    private bool quickSearchOpen;
+
+    [JSInvokable]
+    public Task OnQuickSearch()
+    {
+        quickSearchOpen = true;
+        return InvokeAsync(StateHasChanged);
     }
 
     [JSInvokable]

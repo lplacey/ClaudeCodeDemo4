@@ -1,0 +1,20 @@
+{
+  "name": "Freytag's Pyramid",
+  "description": "Five stages that rise to a climax and fall to a resolution: exposition, rising action, climax, falling action and denouement.",
+  "category": "Story structure",
+  "frontMatter": [ { "type": "Page", "title": "Title Page" } ],
+  "body": [
+    { "type": "Chapter", "title": "Exposition", "summary": "Introduce the characters, the setting and the situation, and plant the conflict to come.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+    { "type": "Chapter", "title": "Inciting Moment", "summary": "The event that starts the conflict and sets the rising action going.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+    { "type": "Chapter", "title": "Rising Action", "summary": "Complications build. Each scene increases tension and narrows the protagonist's options.", "children": [ { "type": "Scene", "title": "Scene 1" }, { "type": "Scene", "title": "Scene 2" } ] },
+    { "type": "Chapter", "title": "Climax", "summary": "The turning point and peak of tension, where the protagonist's fortunes change for better or worse.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+    { "type": "Chapter", "title": "Falling Action", "summary": "The consequences of the climax play out. Loose ends start to tie up; a final suspense may remain.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+    { "type": "Chapter", "title": "Denouement", "summary": "The conflict is resolved and a new balance is reached. Catharsis.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+  ],
+  "backMatter": [ { "type": "Page", "title": "About the Author" } ],
+  "storyElements": [
+    { "type": "Character", "name": "Protagonist", "tagline": "Main character" },
+    { "type": "Character", "name": "Antagonist", "tagline": "Main opposition" },
+    { "type": "Plot", "name": "Main conflict", "tagline": "What rises to the climax" }
+  ]
+}

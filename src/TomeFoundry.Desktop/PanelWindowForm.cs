@@ -13,6 +13,9 @@ internal sealed class PanelWindowForm : Form
     public PanelWindowForm(MainForm owner, CoreWebView2WindowFeatures features)
     {
         this.owner = owner;
+        // An owned window stays in front of the main window (and minimizes and restores with it),
+        // but isn't topmost, so other applications can still cover it.
+        Owner = owner;
         Text = AppInfo.Name;
         Icon = AppIcon.Load();
         ShowInTaskbar = true;

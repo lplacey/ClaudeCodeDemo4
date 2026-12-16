@@ -1,0 +1,276 @@
+@inherits PanelBase
+@implements IAsyncDisposable
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.Domain.StoryBible
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@* The Characters and Locations panels (catalog 5.1, 6.3): the project's Story Bible entries of one type. Click to show a
+   profile beside the manuscript; drag to reorder. The panel id decides the type. *@
+<div class="tf-research-panel" data-testid="@($"{Descriptor.Id}-panel")">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its @Type.Plural().ToLowerInvariant().</p>
+    }
+    else if (items is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        <div class="tf-tree-toolbar">
+            @if (canEdit)
+            {
+                <button class="tf-btn tf-btn-small" data-testid="@($"{Descriptor.Id}-add")" @onclick="AddAsync">+ @Type.Label()</button>
+            }
+            <a class="tf-btn tf-btn-small" href="/projects/@projectId/bible?type=@Type" title="Open the Story Bible">📚 Story Bible</a>
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        @if (items.Count > 4)
+        {
+            <div class="tf-research-filter">
+                <input class="tf-input" type="search" placeholder="Filter @Type.Plural().ToLowerInvariant()" aria-label="Filter" @bind="filter" @bind:event="oninput" />
+            </div>
+        }
+
+        @if (items.Count == 0)
+        {
+            <p class="tf-muted">No @Type.Plural().ToLowerInvariant() yet.</p>
+        }
+
+        <ul class="tf-research-list" @ref="listElement" data-testid="@($"{Descriptor.Id}-list")">@foreach (var item in Visible())
+            {
+                <li class="tf-research-item @(item.Id == shownId ? "is-selected" : "")" @key="item.Id" data-item-id="@item.Id">
+                    <div class="tf-research-row" @onclick="() => Show(item)" title="Show beside the manuscript">
+                        @if (item.ImageMediaId is { } image)
+                        {
+                            <img class="tf-research-thumb tf-element-thumb" src="/media/@image" alt="" loading="lazy" />
+                        }
+                        else
+                        {
+                            <span class="tf-research-icon" aria-hidden="true">@Type.Icon()</span>
+                        }
+                        <span class="tf-research-text">
+                            <span class="tf-research-title">@item.Name</span>
+                            <span class="tf-research-meta">@(item.Tagline ?? item.Preview)</span>
+                        </span>
+                        <button class="tf-tree-more" aria-label="More actions for @item.Name" @onclick="() => menuFor = menuFor == item.Id ? null : item.Id" @onclick:stopPropagation="true">⋯</button>
+                    </div>
+                    @if (menuFor == item.Id)
+                    {
+                        <div class="tf-menu" role="menu" @onclick="() => menuFor = null">
+                            <button role="menuitem" @onclick="() => Show(item)">Show beside the manuscript</button>
+                            <button role="menuitem" @onclick="() => OpenInBible(item)">Open in the Story Bible</button>
+                            @if (canEdit)
+                            {
+                                <button role="menuitem" @onclick="() => StashAsync(item)">Move to the Stash</button>
+                                <button role="menuitem" class="tf-menu-danger" @onclick="() => DeleteAsync(item)">Delete…</button>
+                            }
+                        </div>
+                    }
+                </li>
+            }</ul>
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private Guid? projectId;
+    private bool canEdit;
+    private IReadOnlyList<StoryElementSummary>? items;
+    private Guid? shownId;
+    private Guid? menuFor;
+    private string filter = "";
+    private string? error;
+    private ElementReference listElement;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<StoryElementsPanel>? self;
+
+    private StoryElementType Type => Descriptor.Id == "locations" ? StoryElementType.Location : StoryElementType.Character;
+
+    private IEnumerable<StoryElementSummary> Visible() => string.IsNullOrWhiteSpace(filter)
+        ? items!
+        : items!.Where(i => i.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+            || (i.Tagline?.Contains(filter, StringComparison.CurrentCultureIgnoreCase) ?? false));
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (items is null || !canEdit || !string.IsNullOrWhiteSpace(filter) || listElement.Id is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (module is null)
+            {
+                self = DotNetObjectReference.Create(this);
+                module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+            }
+
+            await module.InvokeVoidAsync("bindList", listElement, self);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The panel or window closed during the render.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var context = session!.Context;
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            canEdit = false;
+            items = null;
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (projectId is not { } id)
+        {
+            items = null;
+            return;
+        }
+
+        UpdateShown();
+        try
+        {
+            items = await Runner.RunAsync<StoryBibleService, IReadOnlyList<StoryElementSummary>>(s => s.ListAsync(id, Type));
+        }
+        catch (NotFoundException)
+        {
+            items = [];
+        }
+    }
+
+    private void Show(StoryElementSummary item)
+    {
+        shownId = item.Id;
+        session!.Update(l => l.EditorState(item.ProjectId).ShowReference(item.Id, ReferenceKind.StoryElement));
+        if (!IsDetached && !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith($"projects/{item.ProjectId}/write", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo($"/projects/{item.ProjectId}/write");
+        }
+    }
+
+    private void OpenInBible(StoryElementSummary item) => Navigation.NavigateTo($"/projects/{item.ProjectId}/bible?element={item.Id}");
+
+    private async Task AddAsync()
+    {
+        if (await RunAsync(async s =>
+            {
+                var id = await s.CreateAsync(projectId!.Value, Type);
+                session!.Update(l => l.EditorState(projectId!.Value).ShowReference(id, ReferenceKind.StoryElement));
+            }) && !IsDetached)
+        {
+            Navigation.NavigateTo($"/projects/{projectId}/write");
+        }
+    }
+
+    private Task StashAsync(StoryElementSummary item) => RunAsync(s => s.SetStashedAsync(item.Id, true));
+
+    private async Task DeleteAsync(StoryElementSummary item)
+    {
+        if (await JS.InvokeAsync<bool>("confirm", $"Delete “{item.Name}” from the Story Bible?"))
+        {
+            await RunAsync(s => s.DeleteAsync(item.Id));
+        }
+    }
+
+    [JSInvokable]
+    public Task OnItemMoved(string itemId, int index) =>
+        Guid.TryParse(itemId, out var id) ? RunAsync(s => s.MoveAsync(id, index)) : Task.CompletedTask;
+
+    private async Task<bool> RunAsync(Func<StoryBibleService, Task> work)
+    {
+        try
+        {
+            await Runner.RunAsync(work);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            return false;
+        }
+        finally
+        {
+            await LoadAsync();
+            session!.NotifyStoryBibleChanged();
+        }
+    }
+
+    /// <summary>Highlights the entry shown beside the manuscript.</summary>
+    private void UpdateShown() =>
+        shownId = projectId is { } id && session!.Snapshot().Editors.TryGetValue(id, out var state) && state.ReferenceKind == ReferenceKind.StoryElement
+            ? state.Reference : null;
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Layout)
+        {
+            _ = InvokeAsync(() =>
+            {
+                UpdateShown();
+                StateHasChanged();
+            });
+        }
+        else if (change is WorkspaceChange.Context or WorkspaceChange.StoryBible or WorkspaceChange.Projects)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+}

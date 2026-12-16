@@ -1,0 +1,47 @@
+{
+  "name": "Hero's Journey",
+  "description": "Campbell's monomyth in Vogler's twelve stages: departure, initiation and return.",
+  "category": "Story structure",
+  "frontMatter": [ { "type": "Page", "title": "Title Page" } ],
+  "body": [
+    {
+      "type": "Part", "title": "Departure",
+      "summary": "The hero leaves the known world.",
+      "children": [
+        { "type": "Chapter", "title": "The Ordinary World", "summary": "The hero at home, before the adventure. Show what they lack and what they stand to lose.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "The Call to Adventure", "summary": "A problem, challenge or opportunity arrives and unsettles the ordinary world.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Refusal of the Call", "summary": "Fear, duty or doubt hold the hero back. Show what the adventure would cost.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Meeting the Mentor", "summary": "Someone or something gives the hero advice, training, a gift or the confidence to go.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Crossing the Threshold", "summary": "The hero commits and enters the special world, where the rules are different.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Initiation",
+      "summary": "The hero is tested and transformed in the special world.",
+      "children": [
+        { "type": "Chapter", "title": "Tests, Allies and Enemies", "summary": "The hero learns the special world's rules, makes friends and enemies, and faces smaller trials.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Approach to the Inmost Cave", "summary": "Preparation for the central ordeal. Plans are made, doubts return and the stakes become clear.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "The Ordeal", "summary": "The hero's greatest challenge so far: a brush with death, literal or symbolic, from which they emerge changed.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Reward", "summary": "Having survived, the hero seizes the treasure: an object, knowledge, reconciliation or love.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    },
+    {
+      "type": "Part", "title": "Return",
+      "summary": "The hero brings the change home.",
+      "children": [
+        { "type": "Chapter", "title": "The Road Back", "summary": "The hero sets off for home, but the consequences of the ordeal follow. Often a chase or a new urgency.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "The Resurrection", "summary": "A final, decisive test on the threshold of home, where everything learned is put to use.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+        { "type": "Chapter", "title": "Return with the Elixir", "summary": "The hero comes home transformed, bringing something that heals or changes the ordinary world.", "children": [ { "type": "Scene", "title": "Scene 1" } ] }
+      ]
+    }
+  ],
+  "backMatter": [ { "type": "Page", "title": "About the Author" } ],
+  "storyElements": [
+    { "type": "Character", "name": "The Hero", "tagline": "Protagonist" },
+    { "type": "Character", "name": "The Mentor", "tagline": "Guide" },
+    { "type": "Character", "name": "The Shadow", "tagline": "Antagonist" },
+    { "type": "Location", "name": "The Ordinary World", "tagline": "Home" },
+    { "type": "Location", "name": "The Special World", "tagline": "Where the adventure happens" },
+    { "type": "Object", "name": "The Elixir", "tagline": "What the hero brings back" }
+  ]
+}

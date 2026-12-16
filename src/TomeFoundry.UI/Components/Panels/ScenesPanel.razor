@@ -202,7 +202,7 @@ try
             await Runner.RunAsync(change);
             error = null;
         }
-        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
         {
             error = ex.Message;
             ClearErrorLater(ex.Message);

@@ -1,0 +1,212 @@
+@page "/projects/{ProjectId:guid}/bible"
+@implements IDisposable
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.Domain.StoryBible
+@using TomeFoundry.UI.Components.StoryBible
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<PageTitle>Story Bible · @(project?.Title ?? "Project") · @AppInfo.Name</PageTitle>
+
+@* The Story Bible (catalog 6.1): characters, locations, objects, plots and themes, each with a full profile. *@
+@if (notFound)
+{
+    <div class="tf-page">
+        <h1>Project not found</h1>
+        <p>The project doesn't exist, or you don't have access to it.</p>
+        <a class="tf-btn" href="/">Back to projects</a>
+    </div>
+}
+else if (project is null || items is null)
+{
+    <p class="tf-loading">Loading…</p>
+}
+else
+{
+    <div class="tf-bible" data-testid="story-bible">
+        <aside class="tf-bible-list">
+            <div class="tf-bible-heading">
+                <h1>Story Bible</h1>
+                <a class="tf-btn tf-btn-small" href="/projects/@ProjectId/write" title="Back to writing">← Write</a>
+            </div>
+            <div class="tf-bible-tabs" role="tablist" aria-label="Kinds of entry">
+                @foreach (var type in Enum.GetValues<StoryElementType>())
+                {
+                    var count = items.Count(i => i.Type == type);
+                    <button role="tab" aria-selected="@(type == selectedType)" class="@(type == selectedType ? "is-active" : "")" data-testid="@($"bible-tab-{type}")"
+                            @onclick="() => SelectType(type)">
+                        <span aria-hidden="true">@type.Icon()</span> @type.Plural() @(count > 0 ? $"({count})" : "")
+                    </button>
+                }
+            </div>
+            @if (canEdit)
+            {
+                <button class="tf-btn tf-btn-small tf-btn-primary" data-testid="bible-add" @onclick="AddAsync">+ New @selectedType.Label().ToLowerInvariant()</button>
+            }
+            @if (error is not null)
+            {
+                <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+            }
+            <ul class="tf-research-list" data-testid="bible-list">
+                @foreach (var item in items.Where(i => i.Type == selectedType))
+                {
+                    <li class="tf-research-item @(item.Id == selectedId ? "is-selected" : "")" @key="item.Id">
+                        <div class="tf-research-row" @onclick="() => Select(item.Id)">
+                            @if (item.ImageMediaId is { } image)
+                            {
+                                <img class="tf-research-thumb tf-element-thumb" src="/media/@image" alt="" loading="lazy" />
+                            }
+                            else
+                            {
+                                <span class="tf-research-icon" aria-hidden="true">@item.Type.Icon()</span>
+                            }
+                            <span class="tf-research-text">
+                                <span class="tf-research-title">@item.Name</span>
+                                <span class="tf-research-meta">@(item.Tagline ?? item.Preview)</span>
+                            </span>
+                        </div>
+                    </li>
+                }
+            </ul>
+            @if (!items.Any(i => i.Type == selectedType))
+            {
+                <p class="tf-muted">No @selectedType.Plural().ToLowerInvariant() yet.</p>
+            }
+        </aside>
+        <main class="tf-bible-detail">
+            @if (selectedId is { } id)
+            {
+                <StoryElementEditor @key="id" ElementId="id" ReadOnly="!canEdit" CanAnnotate="canAnnotate" OnRemoved="RemovedAsync" />
+            }
+            else
+            {
+                <div class="tf-page-sheet tf-empty-doc">
+                    <p>Choose an entry, or add one, to see its profile.</p>
+                </div>
+            }
+        </main>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public Guid ProjectId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "element")]
+    public Guid? Element { get; set; }
+
+    [SupplyParameterFromQuery(Name = "type")]
+    public string? TypeName { get; set; }
+
+    private ProjectDetails? project;
+    private IReadOnlyList<StoryElementSummary>? items;
+    private WorkspaceSession? session;
+    private StoryElementType selectedType;
+    private Guid? selectedId;
+    private bool canEdit;
+    private bool canAnnotate;
+    private bool notFound;
+    private string? error;
+    private Guid loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ProjectId != loaded)
+        {
+            loaded = ProjectId;
+            try
+            {
+                project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(ProjectId));
+            }
+            catch (NotFoundException)
+            {
+                notFound = true;
+                return;
+            }
+
+            canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+            canAnnotate = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Annotate);
+            if (session is null)
+            {
+                session = await Sessions.GetAsync(CurrentUser.UserId);
+                session.Changed += OnSessionChanged;
+            }
+
+            if (session.Context.ProjectId != project.Id)
+            {
+                session.SelectProject(project.Id, project.Title);
+            }
+
+            await LoadAsync();
+        }
+
+        if (Enum.TryParse<StoryElementType>(TypeName, ignoreCase: true, out var type))
+        {
+            selectedType = type;
+        }
+
+        if (Element is { } element && items!.FirstOrDefault(i => i.Id == element) is { } item)
+        {
+            selectedType = item.Type;
+            selectedId = item.Id;
+        }
+        else if (selectedId is null || items!.All(i => i.Id != selectedId || i.Type != selectedType))
+        {
+            selectedId = items!.FirstOrDefault(i => i.Type == selectedType)?.Id;
+        }
+    }
+
+    private async Task LoadAsync() =>
+        items = await Runner.RunAsync<StoryBibleService, IReadOnlyList<StoryElementSummary>>(s => s.ListAsync(ProjectId));
+
+    private void SelectType(StoryElementType type)
+    {
+        selectedType = type;
+        selectedId = items!.FirstOrDefault(i => i.Type == type)?.Id;
+    }
+
+    private void Select(Guid id) => selectedId = id;
+
+    private async Task AddAsync()
+    {
+        try
+        {
+            selectedId = await Runner.RunAsync<StoryBibleService, Guid>(s => s.CreateAsync(ProjectId, selectedType));
+            error = null;
+            await LoadAsync();
+            session!.NotifyStoryBibleChanged();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task RemovedAsync()
+    {
+        await LoadAsync();
+        selectedId = items!.FirstOrDefault(i => i.Type == selectedType)?.Id;
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.StoryBible)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

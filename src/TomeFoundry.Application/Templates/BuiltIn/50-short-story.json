@@ -1,0 +1,23 @@
+{
+  "name": "Short story",
+  "description": "A guided short story in five scenes, from a strong opening to a resonant ending.",
+  "category": "Guided",
+  "frontMatter": [ { "type": "Page", "title": "Title Page" } ],
+  "body": [
+    {
+      "type": "Chapter", "title": "Story",
+      "summary": "Short stories usually follow one character through one change. Keep the cast small and start late.",
+      "children": [
+        { "type": "Scene", "title": "Opening", "summary": "Open in motion, close to the moment things change. Establish voice, character and setting in the first lines." },
+        { "type": "Scene", "title": "Complication", "summary": "Introduce the problem or desire that drives the story. What does the character want, and what's in the way?" },
+        { "type": "Scene", "title": "Escalation", "summary": "Raise the stakes once or twice. Each attempt costs something." },
+        { "type": "Scene", "title": "Climax", "summary": "The moment of decision or revelation. The character acts, or finally sees." },
+        { "type": "Scene", "title": "Ending", "summary": "A brief resolution. Leave an image or line that lingers; you don't need to explain it." }
+      ]
+    }
+  ],
+  "backMatter": [],
+  "storyElements": [
+    { "type": "Character", "name": "Main character", "tagline": "Point of view" }
+  ]
+}

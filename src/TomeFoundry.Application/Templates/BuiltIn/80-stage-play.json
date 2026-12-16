@@ -1,0 +1,27 @@
+{
+  "name": "Stage play",
+  "description": "A full-length play in two acts. Each act is a chapter and each scene a scene. Stage-play formatting arrives in a later phase.",
+  "category": "Guided",
+  "frontMatter": [
+    { "type": "Page", "title": "Title Page" },
+    { "type": "Page", "title": "Cast of Characters", "summary": "Each character with a one-line description, in order of appearance." },
+    { "type": "Page", "title": "Setting", "summary": "Time and place, and any notes on the set." }
+  ],
+  "body": [
+    { "type": "Chapter", "title": "Act One", "summary": "Establish the world of the play and its central conflict. End the act on a turn that brings the audience back after the interval.", "children": [
+      { "type": "Scene", "title": "Scene 1", "summary": "Lights up. Who is on stage, where are we, and what do they want?" },
+      { "type": "Scene", "title": "Scene 2" },
+      { "type": "Scene", "title": "Scene 3", "summary": "The act's turning point." }
+    ] },
+    { "type": "Chapter", "title": "Act Two", "summary": "Raise the stakes to the climax and resolve the conflict.", "children": [
+      { "type": "Scene", "title": "Scene 1" },
+      { "type": "Scene", "title": "Scene 2", "summary": "The climax." },
+      { "type": "Scene", "title": "Scene 3", "summary": "Resolution. Lights down." }
+    ] }
+  ],
+  "backMatter": [ { "type": "Page", "title": "Production Notes" } ],
+  "storyElements": [
+    { "type": "Character", "name": "Lead", "tagline": "Main role" },
+    { "type": "Location", "name": "The set", "tagline": "Where the play takes place" }
+  ]
+}

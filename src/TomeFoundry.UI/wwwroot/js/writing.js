@@ -17,6 +17,9 @@ const bindings = [
     { name: 'distractionFree', test: e => mod(e) && e.shiftKey && !e.altKey && key(e, 'f') },
     { name: 'export', test: e => mod(e) && e.shiftKey && !e.altKey && key(e, 'e') },
     { name: 'fullscreen', test: e => e.key === 'F11' && !mod(e) && !e.altKey && !e.shiftKey },
+    // Phase 1.5: comment on the selection, and the document's history.
+    { name: 'comment', test: e => mod(e) && e.altKey && !e.shiftKey && key(e, 'm') },
+    { name: 'history', test: e => mod(e) && e.altKey && !e.shiftKey && key(e, 'h') },
     // Passive: Esc still closes menus, the find bar and dialogs; the writing view only uses it to leave distraction-free mode.
     { name: 'escape', test: e => e.key === 'Escape' && !mod(e) && !e.altKey, passive: true },
 ];

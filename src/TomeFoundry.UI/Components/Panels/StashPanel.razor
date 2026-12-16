@@ -1,0 +1,439 @@
+@inherits PanelBase
+@implements IAsyncDisposable
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Application.Research
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.Application.Versioning
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+
+@* The Stash (catalog 3.11, 4.26, 7.19, 7.20): scenes and chapters set aside, ideas and snippets, and Story Bible entries
+   not in use, plus recently deleted manuscript items (16.17). Drag a chapter or scene here from the Chapters panel. *@
+<div class="tf-stash-panel" data-testid="stash-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its Stash.</p>
+    }
+    else if (nodes is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        @if (canEdit)
+        {
+            <div class="tf-stash-drop" @ref="dropZone" data-stash-drop data-testid="stash-drop">Drag a chapter or scene here to set it aside</div>
+            <div class="tf-tree-toolbar">
+                <button class="tf-btn tf-btn-small" data-testid="stash-add-idea" @onclick="AddIdeaAsync">+ Idea or snippet</button>
+            </div>
+        }
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        @if (nodes.Count == 0 && ideas.Count == 0 && elements.Count == 0)
+        {
+            <p class="tf-muted">The Stash is empty. Set aside scenes, alternative plots and ideas here instead of deleting them.</p>
+        }
+
+        @if (nodes.Count > 0)
+        {
+            <div class="tf-tree-group-label">Manuscript</div>
+            <ul class="tf-research-list" data-testid="stash-nodes">
+                @foreach (var node in nodes)
+                {
+                    <li class="tf-stash-item" @key="node.Id">
+                        <div class="tf-research-row">
+                            <span class="tf-research-icon" aria-hidden="true">@NodeIcons.For(node.NodeType)</span>
+                            <span class="tf-research-text">
+                                <span class="tf-research-title">@node.Title</span>
+                                <span class="tf-research-meta">@node.Words.ToString("N0") words@(node.Preview.Length > 0 ? $" · {node.Preview}" : "")</span>
+                            </span>
+                            @if (canEdit)
+                            {
+                                <button class="tf-btn tf-btn-small" title="Put back into the manuscript" data-testid="stash-unstash" @onclick="() => UnstashAsync(node)">Put back</button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (ideas.Count > 0)
+        {
+            <div class="tf-tree-group-label">Ideas and snippets</div>
+            <ul class="tf-notes-list" data-testid="stash-ideas">
+                @foreach (var idea in ideas)
+                {
+                    var open = expanded.Contains(idea.Id);
+                    <li class="tf-note @(open ? "is-open" : "")" @key="idea.Id">
+                        <div class="tf-note-header">
+                            @if (renaming == idea.Id)
+                            {
+                                <input class="tf-input tf-tree-rename" @bind="renameText" @bind:event="oninput" aria-label="New title"
+                                       @onkeydown="e => OnRenameKey(e, idea)" @onfocusout="() => CommitRenameAsync(idea)" />
+                            }
+                            else
+                            {
+                                <button class="tf-note-toggle" aria-expanded="@open" @onclick="() => Toggle(idea.Id)">
+                                    <span class="tf-chevron" aria-hidden="true">▸</span> @idea.Title
+                                </button>
+                            }
+                            @if (canEdit)
+                            {
+                                <button class="tf-icon-btn tf-note-action" title="Rename" aria-label="Rename @idea.Title" @onclick="() => StartRename(idea)">✎</button>
+                                <button class="tf-icon-btn tf-note-action" title="Move to the research library" aria-label="Move @idea.Title to research" @onclick="() => ToResearchAsync(idea)">🔎</button>
+                                <button class="tf-icon-btn tf-note-action" title="Delete" aria-label="Delete @idea.Title" @onclick="() => DeleteIdeaAsync(idea)">✕</button>
+                            }
+                        </div>
+                        @if (open)
+                        {
+                            <div class="tf-note-editor">
+                                <DocumentEditor @key="idea.Id" NodeId="idea.Id" Kind="EditorDocumentKind.ResearchNote" ReadOnly="!canEdit" AutoFocus="idea.Id == justCreated"
+                                                Placeholder="Write the idea down…" />
+                            </div>
+                        }
+                        else if (idea.Preview.Length > 0)
+                        {
+                            <p class="tf-note-preview" @onclick="() => Toggle(idea.Id)">@idea.Preview</p>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (elements.Count > 0)
+        {
+            <div class="tf-tree-group-label">Story Bible</div>
+            <ul class="tf-research-list" data-testid="stash-elements">
+                @foreach (var element in elements)
+                {
+                    <li class="tf-stash-item" @key="element.Id">
+                        <div class="tf-research-row" @onclick="() => ShowElement(element)" title="Show beside the manuscript">
+                            <span class="tf-research-icon" aria-hidden="true">@element.Type.Icon()</span>
+                            <span class="tf-research-text">
+                                <span class="tf-research-title">@element.Name</span>
+                                <span class="tf-research-meta">@element.Type.Label()@(element.Tagline is { } t ? $" · {t}" : "")</span>
+                            </span>
+                            @if (canEdit)
+                            {
+                                <button class="tf-btn tf-btn-small" @onclick="() => UnstashElementAsync(element)" @onclick:stopPropagation="true">Put back</button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+
+        <details class="tf-stash-deleted" @ontoggle="LoadDeletedAsync">
+            <summary>Recently deleted</summary>
+            @if (deleted is null)
+            {
+                <p class="tf-muted">Loading…</p>
+            }
+            else if (deleted.Count == 0)
+            {
+                <p class="tf-muted">Nothing deleted in the last @ManuscriptService.DeletedRetention.Days days.</p>
+            }
+            else
+            {
+                <ul class="tf-research-list" data-testid="stash-deleted">
+                    @foreach (var item in deleted)
+                    {
+                        <li class="tf-stash-item" @key="item.Id">
+                            <div class="tf-research-row">
+                                <span class="tf-research-icon" aria-hidden="true">@NodeIcons.For(item.NodeType)</span>
+                                <span class="tf-research-text">
+                                    <span class="tf-research-title">@item.Title</span>
+                                    <span class="tf-research-meta">
+                                        @item.DeletedUtc.ToLocalTime().ToString("g") · @item.Words.ToString("N0") words@(item.Items > 1 ? $" · {item.Items} items" : "")
+                                    </span>
+                                </span>
+                                @if (canEdit)
+                                {
+                                    <button class="tf-btn tf-btn-small" data-testid="stash-restore-deleted" @onclick="() => RestoreDeletedAsync(item)">Restore</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </details>
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private Guid? projectId;
+    private bool canEdit;
+    private IReadOnlyList<StashedNode>? nodes;
+    private IReadOnlyList<ResearchSummary> ideas = [];
+    private IReadOnlyList<StoryElementSummary> elements = [];
+    private IReadOnlyList<DeletedItem>? deleted;
+    private readonly HashSet<Guid> expanded = [];
+    private Guid? justCreated;
+    private Guid? renaming;
+    private string renameText = "";
+    private string? error;
+    private ElementReference dropZone;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<StashPanel>? self;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (nodes is null || !canEdit || dropZone.Id is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (module is null)
+            {
+                self = DotNetObjectReference.Create(this);
+                module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/workspace.js");
+            }
+
+            await module.InvokeVoidAsync("bindStashDrop", dropZone, self);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The panel or window closed during the render.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var context = session!.Context;
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            canEdit = false;
+            nodes = null;
+            deleted = null;
+            expanded.Clear();
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (projectId is not { } id)
+        {
+            nodes = null;
+            return;
+        }
+
+        try
+        {
+            nodes = await Runner.RunAsync<ManuscriptService, IReadOnlyList<StashedNode>>(s => s.ListStashedAsync(id));
+            ideas = await Runner.RunAsync<ResearchService, IReadOnlyList<ResearchSummary>>(s => s.ListStashedAsync(id));
+            elements = await Runner.RunAsync<StoryBibleService, IReadOnlyList<StoryElementSummary>>(s => s.ListAsync(id, stashed: true));
+            if (deleted is not null)
+            {
+                deleted = await Runner.RunAsync<ManuscriptService, IReadOnlyList<DeletedItem>>(s => s.ListDeletedAsync(id));
+            }
+        }
+        catch (NotFoundException)
+        {
+            nodes = [];
+        }
+    }
+
+    private async Task LoadDeletedAsync()
+    {
+        if (deleted is null && projectId is { } id)
+        {
+            deleted = await Runner.RunAsync<ManuscriptService, IReadOnlyList<DeletedItem>>(s => s.ListDeletedAsync(id));
+        }
+    }
+
+    private Guid? dropping;
+
+    [JSInvokable]
+    public async Task OnNodeDropped(string nodeId)
+    {
+        // One drop can be reported more than once while the first is still being saved.
+        if (!Guid.TryParse(nodeId, out var id) || dropping == id)
+        {
+            return;
+        }
+
+        dropping = id;
+        try
+        {
+            await ChangeManuscriptAsync(s => s.StashAsync(id));
+        }
+        finally
+        {
+            dropping = null;
+        }
+    }
+
+    private Task UnstashAsync(StashedNode node) => ChangeManuscriptAsync(s => s.UnstashAsync(node.Id));
+
+    private Task RestoreDeletedAsync(DeletedItem item) => ChangeManuscriptAsync(s => s.RestoreDeletedAsync(item.Id));
+
+    private async Task ChangeManuscriptAsync(Func<ManuscriptService, Task> change)
+    {
+        if (await RunAsync(change))
+        {
+            session!.NotifyManuscriptChanged();
+        }
+    }
+
+    private async Task AddIdeaAsync()
+    {
+        Guid created = default;
+        if (await RunAsync<ResearchService>(async s => created = await s.CreateIdeaAsync(projectId!.Value)))
+        {
+            expanded.Add(created);
+            justCreated = created;
+            session!.NotifyResearchChanged();
+        }
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!expanded.Remove(id))
+        {
+            expanded.Add(id);
+        }
+    }
+
+    private void StartRename(ResearchSummary idea)
+    {
+        renaming = idea.Id;
+        renameText = idea.Title;
+    }
+
+    private async Task OnRenameKey(KeyboardEventArgs e, ResearchSummary idea)
+    {
+        if (e.Key == "Enter")
+        {
+            await CommitRenameAsync(idea);
+        }
+        else if (e.Key == "Escape")
+        {
+            renaming = null;
+        }
+    }
+
+    private async Task CommitRenameAsync(ResearchSummary idea)
+    {
+        if (renaming != idea.Id)
+        {
+            return;
+        }
+
+        renaming = null;
+        if (renameText.Trim() is { Length: > 0 } title && title != idea.Title)
+        {
+            await RunAsync<ResearchService>(s => s.RenameAsync(idea.Id, title));
+        }
+    }
+
+    private async Task ToResearchAsync(ResearchSummary idea)
+    {
+        if (await RunAsync<ResearchService>(s => s.SetStashedAsync(idea.Id, false)))
+        {
+            session!.NotifyResearchChanged();
+        }
+    }
+
+    private async Task DeleteIdeaAsync(ResearchSummary idea)
+    {
+        if (await JS.InvokeAsync<bool>("confirm", $"Delete “{idea.Title}”?") && await RunAsync<ResearchService>(s => s.DeleteAsync(idea.Id)))
+        {
+            session!.NotifyResearchChanged();
+        }
+    }
+
+    private void ShowElement(StoryElementSummary element) =>
+        session!.Update(l => l.EditorState(element.ProjectId).ShowReference(element.Id, ReferenceKind.StoryElement));
+
+    private async Task UnstashElementAsync(StoryElementSummary element)
+    {
+        if (await RunAsync<StoryBibleService>(s => s.SetStashedAsync(element.Id, false)))
+        {
+            session!.NotifyStoryBibleChanged();
+        }
+    }
+
+    private Task<bool> RunAsync(Func<ManuscriptService, Task> work) => RunAsync<ManuscriptService>(work);
+
+    private async Task<bool> RunAsync<TService>(Func<TService, Task> work) where TService : notnull
+    {
+        try
+        {
+            await Runner.RunAsync(work);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
+        {
+            error = ex.Message;
+            return false;
+        }
+        finally
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Context or WorkspaceChange.Manuscript or WorkspaceChange.StoryBible or WorkspaceChange.Projects
+            || (change == WorkspaceChange.Research && renaming is null))
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+}

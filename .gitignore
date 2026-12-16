@@ -18,3 +18,6 @@ deploy/compose/.env
 # End-to-end tooling
 tests/e2e/node_modules/
 src/TomeFoundry.UI/ClientApp/node_modules/
+
+# Local scratch output (debug scripts, screenshots)
+.tmp-*/

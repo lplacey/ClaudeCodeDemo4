@@ -6,14 +6,27 @@ using Microsoft.EntityFrameworkCore.ValueGeneration;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Authorization;
 using TomeFoundry.Application.Formats;
+using TomeFoundry.Application.Goals;
 using TomeFoundry.Application.Import;
+using TomeFoundry.Application.Search;
+using TomeFoundry.Application.Versioning;
+using TomeFoundry.Domain;
 using TomeFoundry.Domain.Manuscript;
 
 namespace TomeFoundry.Application.Manuscript;
 
-/// <summary>The manuscript tree (catalog section 3) and its documents. Every call is authorized against the owning project.</summary>
-public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer authorizer)
+/// <summary>
+/// The manuscript tree (catalog section 3) and its documents. Every call is authorized against the owning project.
+/// Stashed items (3.11) stay in the table but are left out of the tree; deleted items can be restored (16.17).
+/// </summary>
+public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer authorizer, ISearchIndex searchIndex, WritingActivity activity)
 {
+    /// <summary>How long deleted items are offered for restoring.</summary>
+    public static readonly TimeSpan DeletedRetention = TimeSpan.FromDays(30);
+
+    /// <summary>Items deleted together (an item and everything beneath it) share a timestamp within this window.</summary>
+    private static readonly TimeSpan DeleteBatchWindow = TimeSpan.FromSeconds(5);
+
     /// <summary>Upper limit for one document's stored JSON (roughly a very long chapter).</summary>
     public const int MaxContentLength = 8_000_000;
 
@@ -28,10 +41,19 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         await authorizer.EnsureAsync(projectId, ProjectPermission.View, cancellationToken);
         await EnsureStructureAsync(projectId, cancellationToken);
         var rows = await db.ManuscriptNodes.AsNoTracking()
-            .Where(n => n.ProjectId == projectId)
+            .Where(n => n.ProjectId == projectId && !n.IsStashed)
             .Select(n => new FlatNode(n.Id, n.ParentId, n.NodeType, n.Title, n.SortOrder, n.Status, n.Summary != null && n.Summary != "", n.IsFavorite, n.WordCount))
             .ToListAsync(cancellationToken);
         return BuildTree(rows);
+    }
+
+    /// <summary>Every item's summary, for the outline and corkboard (catalog 4.1, 4.3). Items without one are left out.</summary>
+    public async Task<IReadOnlyDictionary<Guid, string>> GetSummariesAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.View, cancellationToken);
+        return await db.ManuscriptNodes.AsNoTracking()
+            .Where(n => n.ProjectId == projectId && n.Summary != null && n.Summary != "")
+            .ToDictionaryAsync(n => n.Id, n => n.Summary!, cancellationToken);
     }
 
     public async Task<NodeDetails> GetDetailsAsync(Guid nodeId, CancellationToken cancellationToken = default)
@@ -94,7 +116,8 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         db.ManuscriptNodes.Add(node);
         siblings.Insert(index, node);
         Renumber(siblings);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForNode(node, null));
         return node.Id;
     }
 
@@ -128,21 +151,25 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
             Renumber(oldSiblings);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
     }
 
     public async Task UpdateDetailsAsync(Guid nodeId, NodeDetailsInput input, CancellationToken cancellationToken = default)
     {
         var node = await LoadNodeAsync(nodeId, ProjectPermission.Edit, tracked: true, cancellationToken);
         Validate(input);
-        if (!node.NodeType.IsContainer())
+        // The text may autosave at the same moment (it updates the word count on this row).
+        await ConcurrencyRetry.SaveAsync(db, node, n =>
         {
-            node.Title = Clean(input.Title, 200);
-        }
+            if (!n.NodeType.IsContainer())
+            {
+                n.Title = Clean(input.Title, 200);
+            }
 
-        node.Status = input.Status;
-        node.Summary = string.IsNullOrWhiteSpace(input.Summary) ? null : input.Summary.Trim();
-        await db.SaveChangesAsync(cancellationToken);
+            n.Status = input.Status;
+            n.Summary = string.IsNullOrWhiteSpace(input.Summary) ? null : input.Summary.Trim();
+        }, cancellationToken);
+        await ReindexAsync([node], cancellationToken);
     }
 
     public async Task RenameAsync(Guid nodeId, string title, CancellationToken cancellationToken = default)
@@ -160,6 +187,7 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
 
         node.Title = Clean(title, 200);
         await db.SaveChangesAsync(cancellationToken);
+        await ReindexAsync([node], cancellationToken);
     }
 
     public async Task SetStatusAsync(Guid nodeId, NodeStatus status, CancellationToken cancellationToken = default)
@@ -200,17 +228,62 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         }
 
         Renumber(Children(node.ParentId!.Value, nodes).Where(n => n.Id != node.Id).ToList());
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
+        foreach (var id in ids)
+        {
+            searchIndex.Delete(id);
+        }
     }
 
     // ---------------------------------------------------------------- text
 
-    /// <summary>Autosave target. Word and character counts are recalculated from the plain text.</summary>
+    /// <summary>
+    /// Autosave target. Word and character counts are recalculated from the plain text, the change in words goes to
+    /// the writer's session statistics, and the text as it was is kept as a snapshot when an editing session starts.
+    /// </summary>
     public async Task<SaveResult> SaveContentAsync(Guid nodeId, ContentUpdate update, CancellationToken cancellationToken = default)
     {
         var node = await LoadNodeAsync(nodeId, ProjectPermission.Edit, tracked: true, cancellationToken);
+        var content = await FindContentAsync(node, cancellationToken);
+        var wordsBefore = node.WordCount;
+        if (content is not null && content.ContentJson != update.ContentJson)
+        {
+            await ContentHistory.CaptureBeforeEditAsync(db, ContentTarget.Manuscript, node.Id, node.ProjectId,
+                new ContentUpdate(content.ContentJson, content.PlainText), activity.Now, cancellationToken);
+        }
+
+        ApplyContent(node, update, content);
+        await activity.TrackAsync(node.ProjectId, wordsBefore, node.WordCount, cancellationToken);
+        await SaveCountsAsync(node, cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForNode(node, update.PlainText));
+        return new SaveResult(node.WordCount, node.CharacterCount, node.UpdatedUtc);
+    }
+
+    /// <summary>
+    /// Saves new text. The node row may be changed elsewhere at the same moment (moved on the corkboard, its summary
+    /// edited in the outline); then the row is reloaded and only the counts are applied again, so the text still saves.
+    /// </summary>
+    private Task SaveCountsAsync(ManuscriptNode node, CancellationToken cancellationToken)
+    {
+        var (words, characters, updated) = (node.WordCount, node.CharacterCount, node.UpdatedUtc);
+        return ConcurrencyRetry.SaveAsync(db, node, n =>
+        {
+            n.WordCount = words;
+            n.CharacterCount = characters;
+            n.UpdatedUtc = updated;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Replaces a document's text without counting it as writing (restoring a snapshot). The caller has already
+    /// authorized the change and kept the current text.
+    /// </summary>
+    internal async Task<SaveResult> ReplaceContentAsync(Guid nodeId, ContentUpdate update, CancellationToken cancellationToken = default)
+    {
+        var node = await LoadNodeAsync(nodeId, ProjectPermission.Edit, tracked: true, cancellationToken);
         ApplyContent(node, update, await FindContentAsync(node, cancellationToken));
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveCountsAsync(node, cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForNode(node, update.PlainText));
         return new SaveResult(node.WordCount, node.CharacterCount, node.UpdatedUtc);
     }
 
@@ -245,7 +318,8 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         var siblings = Children(node.ParentId!.Value, nodes);
         siblings.Insert(siblings.IndexOf(node) + 1, sibling);
         Renumber(siblings);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
+        searchIndex.UpsertMany([SearchDocuments.ForNode(node, first.PlainText), SearchDocuments.ForNode(sibling, second.PlainText)]);
         return sibling.Id;
     }
 
@@ -293,7 +367,9 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
 
         siblings.Remove(next);
         Renumber(siblings);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForNode(node, merged.PlainText));
+        searchIndex.Delete(next.Id);
     }
 
     // ---------------------------------------------------------------- import
@@ -308,6 +384,7 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         await EnsureStructureAsync(projectId, cancellationToken);
         var nodes = await LoadProjectNodesAsync(projectId, cancellationToken);
         var ids = new Dictionary<ImportedNode, Guid>();
+        var indexed = new List<SearchDocument>();
 
         void Add(IEnumerable<ImportedNode> items, ManuscriptNode parent, int sortOrder)
         {
@@ -337,6 +414,7 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
                     }
                 }
 
+                indexed.Add(SearchDocuments.ForNode(node, item.Blocks.Count > 0 ? Pm.PlainText(item.Blocks) : null));
                 Add(item.Children, node, 0);
             }
         }
@@ -354,7 +432,135 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        searchIndex.UpsertMany(indexed);
         return ids;
+    }
+
+    // ---------------------------------------------------------------- stash (catalog 3.11)
+
+    /// <summary>Stashed items, newest first, with their word counts including everything beneath them.</summary>
+    public async Task<IReadOnlyList<StashedNode>> ListStashedAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.View, cancellationToken);
+        var nodes = await db.ManuscriptNodes.AsNoTracking().Where(n => n.ProjectId == projectId)
+            .Select(n => new { n.Id, n.ParentId, n.NodeType, n.Title, n.WordCount, n.IsStashed, n.UpdatedUtc })
+            .ToListAsync(cancellationToken);
+        var stashed = nodes.Where(n => n.IsStashed).ToList();
+        if (stashed.Count == 0)
+        {
+            return [];
+        }
+
+        var byParent = nodes.Where(n => n.ParentId is not null).ToLookup(n => n.ParentId!.Value);
+        int Words(Guid id) => nodes.First(n => n.Id == id).WordCount + byParent[id].Sum(c => Words(c.Id));
+        var ids = stashed.Select(n => n.Id).ToList();
+        var previews = await db.ManuscriptContents.AsNoTracking().Where(c => ids.Contains(c.NodeId))
+            .Select(c => new { c.NodeId, Text = c.PlainText.Length > 200 ? c.PlainText.Substring(0, 200) : c.PlainText })
+            .ToDictionaryAsync(c => c.NodeId, c => c.Text, cancellationToken);
+        return stashed
+            .OrderByDescending(n => n.UpdatedUtc)
+            .Select(n => new StashedNode(n.Id, n.NodeType, n.Title, Words(n.Id),
+                previews.GetValueOrDefault(n.Id, "").ReplaceLineEndings(" ").Trim(), n.UpdatedUtc))
+            .ToList();
+    }
+
+    /// <summary>Takes an item (and everything beneath it) out of the manuscript into the Stash.</summary>
+    public async Task StashAsync(Guid nodeId, CancellationToken cancellationToken = default)
+    {
+        var node = await LoadNodeAsync(nodeId, ProjectPermission.Edit, tracked: true, cancellationToken);
+        if (node.NodeType.IsContainer())
+        {
+            throw new AppValidationException("Front matter, the manuscript and back matter can't be stashed.");
+        }
+
+        if (node.IsStashed)
+        {
+            return;
+        }
+
+        var nodes = await LoadProjectNodesAsync(node.ProjectId, cancellationToken);
+        node = nodes[nodeId];
+        node.IsStashed = true;
+        Renumber(Children(node.ParentId!.Value, nodes));
+        await SaveStructureAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Puts a stashed item back at the end of its old parent, or of the manuscript (pages: front matter) when the
+    /// parent is gone or stashed itself. Returns the parent it went to.
+    /// </summary>
+    public async Task<Guid> UnstashAsync(Guid nodeId, CancellationToken cancellationToken = default)
+    {
+        var node = await LoadNodeAsync(nodeId, ProjectPermission.Edit, tracked: true, cancellationToken);
+        var nodes = await LoadProjectNodesAsync(node.ProjectId, cancellationToken);
+        node = nodes[nodeId];
+        if (!node.IsStashed)
+        {
+            return node.ParentId!.Value;
+        }
+
+        node.IsStashed = false;
+        var parent = PlaceAtEnd(node, nodes);
+        await SaveStructureAsync(cancellationToken);
+        return parent;
+    }
+
+    // ---------------------------------------------------------------- content recovery (catalog 16.17)
+
+    /// <summary>Items deleted in the last <see cref="DeletedRetention"/>, newest first. Items deleted with their parent are counted in it.</summary>
+    public async Task<IReadOnlyList<DeletedItem>> ListDeletedAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.View, cancellationToken);
+        var since = DateTimeOffset.UtcNow - DeletedRetention;
+        var all = await db.ManuscriptNodes.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.ProjectId == projectId && (!n.IsDeleted || n.UpdatedUtc >= since))
+            .ToDictionaryAsync(n => n.Id, cancellationToken);
+        return all.Values
+            .Where(n => n.IsDeleted && !n.NodeType.IsContainer() && !DeletedWithParent(n, all))
+            .OrderByDescending(n => n.UpdatedUtc)
+            .Select(n =>
+            {
+                var batch = DeleteBatch(n, all);
+                return new DeletedItem(n.Id, n.NodeType, n.Title, batch.Count, batch.Sum(b => b.WordCount), n.UpdatedUtc);
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Brings back a deleted item with everything deleted along with it, at the end of its old parent (or of the
+    /// manuscript when the parent is gone). Returns the restored item's id.
+    /// </summary>
+    public async Task<Guid> RestoreDeletedAsync(Guid nodeId, CancellationToken cancellationToken = default)
+    {
+        var node = await db.ManuscriptNodes.IgnoreQueryFilters().FirstOrDefaultAsync(n => n.Id == nodeId && n.IsDeleted, cancellationToken)
+            ?? throw new NotFoundException("The deleted item doesn't exist.");
+        await authorizer.EnsureAsync(node.ProjectId, ProjectPermission.Edit, cancellationToken);
+
+        var all = await db.ManuscriptNodes.IgnoreQueryFilters().Where(n => n.ProjectId == node.ProjectId)
+            .ToDictionaryAsync(n => n.Id, cancellationToken);
+        var batch = DeleteBatch(all[nodeId], all);
+        var ids = batch.Select(n => n.Id).ToList();
+        var from = node.UpdatedUtc - DeleteBatchWindow;
+        var to = node.UpdatedUtc + DeleteBatchWindow;
+        var contents = await db.ManuscriptContents.IgnoreQueryFilters()
+            .Where(c => ids.Contains(c.NodeId) && c.IsDeleted && c.UpdatedUtc >= from && c.UpdatedUtc <= to)
+            .ToListAsync(cancellationToken);
+        foreach (var item in batch)
+        {
+            item.IsDeleted = false;
+        }
+
+        foreach (var content in contents.GroupBy(c => c.NodeId).Select(g => g.OrderByDescending(c => c.UpdatedUtc).First()))
+        {
+            content.IsDeleted = false;
+        }
+
+        var live = all.Values.Where(n => !n.IsDeleted).ToDictionary(n => n.Id);
+        PlaceAtEnd(live[nodeId], live);
+        await db.SaveChangesAsync(cancellationToken);
+        var texts = contents.Where(c => !c.IsDeleted).ToDictionary(c => c.NodeId, c => c.PlainText);
+        searchIndex.UpsertMany(batch.Select(n => SearchDocuments.ForNode(n, texts.GetValueOrDefault(n.Id))));
+        return nodeId;
     }
 
     // ---------------------------------------------------------------- new projects
@@ -419,7 +625,7 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
             db.ManuscriptNodes.Add(section);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveStructureAsync(cancellationToken);
     }
 
     private static (ManuscriptNode Front, ManuscriptNode Body, ManuscriptNode Back) CreateSections(Guid projectId) =>
@@ -556,8 +762,105 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         return false;
     }
 
+    /// <summary>Saves a change to the tree's shape; a collision with a change made elsewhere at the same moment is reported plainly.</summary>
+    private async Task SaveStructureAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyException("The manuscript was changed somewhere else at the same moment. Try again.");
+        }
+    }
+
+    /// <summary>The visible children in order; stashed items keep their parent but aren't counted among its children.</summary>
     private static List<ManuscriptNode> Children(Guid parentId, Dictionary<Guid, ManuscriptNode> nodes) =>
-        nodes.Values.Where(n => n.ParentId == parentId).OrderBy(n => n.SortOrder).ThenBy(n => n.Title).ToList();
+        nodes.Values.Where(n => n.ParentId == parentId && !n.IsStashed).OrderBy(n => n.SortOrder).ThenBy(n => n.Title).ToList();
+
+    /// <summary>
+    /// Appends a node returning to the manuscript (from the Stash or the deleted items) to its old parent, or to the
+    /// first section that accepts it when the old parent is gone, hidden or no longer allowed. Returns the parent.
+    /// </summary>
+    private static Guid PlaceAtEnd(ManuscriptNode node, Dictionary<Guid, ManuscriptNode> nodes)
+    {
+        bool Fits(ManuscriptNode parent)
+        {
+            for (var current = parent; current is not null; current = current.ParentId is { } p ? nodes.GetValueOrDefault(p) : null)
+            {
+                if (current.IsStashed)
+                {
+                    return false;
+                }
+
+                if (current.ParentId is { } pid && !nodes.ContainsKey(pid))
+                {
+                    return false; // part of a deleted branch
+                }
+            }
+
+            try
+            {
+                ValidateSubtree(node, Ancestors(parent, nodes, includeSelf: true), nodes);
+                return true;
+            }
+            catch (AppValidationException)
+            {
+                return false;
+            }
+        }
+
+        var candidates = new List<ManuscriptNode>();
+        if (node.ParentId is { } old && nodes.GetValueOrDefault(old) is { } oldParent)
+        {
+            candidates.Add(oldParent);
+        }
+
+        candidates.AddRange(SectionOrder
+            .OrderBy(s => s == ManuscriptNodeType.Body ? 0 : 1)
+            .Select(s => nodes.Values.FirstOrDefault(n => n.ParentId == null && n.NodeType == s))
+            .OfType<ManuscriptNode>());
+        var target = candidates.FirstOrDefault(Fits)
+            ?? throw new AppValidationException("There's nowhere in the manuscript this item can go.");
+
+        var siblings = Children(target.Id, nodes).Where(n => n.Id != node.Id).ToList();
+        siblings.Add(node);
+        node.ParentId = target.Id;
+        Renumber(siblings);
+        return target.Id;
+    }
+
+    private static bool DeletedWithParent(ManuscriptNode node, Dictionary<Guid, ManuscriptNode> all) =>
+        node.ParentId is { } p && all.GetValueOrDefault(p) is { IsDeleted: true } parent
+        && (parent.UpdatedUtc - node.UpdatedUtc).Duration() <= DeleteBatchWindow;
+
+    /// <summary>A deleted node and the descendants that were deleted with it.</summary>
+    private static List<ManuscriptNode> DeleteBatch(ManuscriptNode root, Dictionary<Guid, ManuscriptNode> all)
+    {
+        var batch = new List<ManuscriptNode> { root };
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var id = batch[i].Id;
+            batch.AddRange(all.Values.Where(n => n.ParentId == id && n.IsDeleted && (n.UpdatedUtc - root.UpdatedUtc).Duration() <= DeleteBatchWindow));
+        }
+
+        return batch;
+    }
+
+    /// <summary>Updates the search index after a title or summary change.</summary>
+    private async Task ReindexAsync(IReadOnlyCollection<ManuscriptNode> nodes, CancellationToken cancellationToken)
+    {
+        var ids = nodes.Where(n => !n.NodeType.IsContainer()).Select(n => n.Id).ToList();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var texts = await db.ManuscriptContents.AsNoTracking().Where(c => ids.Contains(c.NodeId))
+            .ToDictionaryAsync(c => c.NodeId, c => c.PlainText, cancellationToken);
+        searchIndex.UpsertMany(nodes.Where(n => ids.Contains(n.Id)).Select(n => SearchDocuments.ForNode(n, texts.GetValueOrDefault(n.Id))));
+    }
 
     private static IEnumerable<ManuscriptNode> Descendants(ManuscriptNode node, Dictionary<Guid, ManuscriptNode> nodes) =>
         Children(node.Id, nodes).SelectMany(child => Descendants(child, nodes).Prepend(child));

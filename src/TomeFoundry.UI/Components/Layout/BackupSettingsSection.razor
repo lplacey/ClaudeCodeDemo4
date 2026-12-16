@@ -1,0 +1,171 @@
+@using Microsoft.Extensions.Options
+@using TomeFoundry.Infrastructure.Backup
+@inject ServiceRunner Runner
+@inject IOptions<HostingOptions> Hosting
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@* Backups (catalog 16.5, 16.7). Desktop: automatic backups of the database and media into a folder the writer chooses,
+   and restoring from one. Docker: backups are made on the host. *@
+<section data-testid="backup-settings">
+    <h2>Backups</h2>
+    @if (Hosting.Value.Mode != HostingMode.Desktop)
+    {
+        <p>
+            In the server edition, back up the Docker volumes on the host: run <code>deploy/linux/backup.sh</code> on a schedule,
+            or use your NAS's own snapshots. Ask whoever runs the server how often that happens.
+        </p>
+    }
+    else if (settings is not null)
+    {
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">@error</div>
+        }
+        @if (status is not null)
+        {
+            <div class="tf-alert tf-alert-ok" role="status">@status</div>
+        }
+        <p class="tf-muted" data-testid="backup-last">
+            @(settings.LastBackupUtc is { } last ? $"Last backup: {last.ToLocalTime():f}." : "No backup yet.")
+            @if (settings.LastError is { } lastError)
+            {
+                <span> The last attempt failed: @lastError</span>
+            }
+        </p>
+        <label class="tf-check">
+            <input type="checkbox" @bind="enabled" data-testid="backup-enabled" /> Back up automatically
+        </label>
+        <div class="tf-form-row">
+            <label>
+                Backup folder
+                <input class="tf-input" @bind="folder" data-testid="backup-folder" />
+            </label>
+        </div>
+        <div class="tf-form-row">
+            <label>
+                How often
+                <select class="tf-input" @bind="interval">
+                    @foreach (var (hours, label) in Intervals)
+                    {
+                        <option value="@hours">@label</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Backups to keep
+                <select class="tf-input" @bind="keep">
+                    @foreach (var count in new[] { 3, 5, 7, 14, 30 })
+                    {
+                        <option value="@count">@count</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="tf-form-actions">
+            <button class="tf-btn" disabled="@busy" data-testid="backup-save" @onclick="SaveAsync">Save backup settings</button>
+            <button class="tf-btn tf-btn-primary" disabled="@busy" data-testid="backup-now" @onclick="BackUpNowAsync">@(busy ? "Working…" : "Back up now")</button>
+        </div>
+
+        <h3>Restore</h3>
+        @if (backups.Count == 0)
+        {
+            <p class="tf-muted">No backups in this folder yet.</p>
+        }
+        else
+        {
+            <p class="tf-muted">Restoring replaces everything with the backup. Your current data is backed up first, so you can go back.</p>
+            <ul class="tf-backup-list" data-testid="backup-list">
+                @foreach (var backup in backups)
+                {
+                    <li @key="backup.Path">
+                        <span>
+                            @backup.CreatedUtc.ToLocalTime().ToString("g")@(backup.BeforeRestore ? " (made before a restore)" : "")
+                            <span class="tf-muted">· @Size(backup.SizeBytes)</span>
+                        </span>
+                        <button class="tf-btn tf-btn-small" disabled="@busy" data-testid="backup-restore" @onclick="() => RestoreAsync(backup)">Restore…</button>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    private static readonly (int Hours, string Label)[] Intervals =
+        [(1, "Every hour"), (6, "Every 6 hours"), (12, "Twice a day"), (24, "Every day"), (168, "Every week")];
+
+    private BackupSettings? settings;
+    private IReadOnlyList<BackupFile> backups = [];
+    private bool enabled;
+    private string folder = "";
+    private int interval = 24;
+    private int keep = 7;
+    private bool busy;
+    private string? error;
+    private string? status;
+
+    private static string Size(long bytes) =>
+        bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024):N0} KB" : $"{bytes / (1024.0 * 1024):N1} MB";
+
+    protected override Task OnInitializedAsync() => Hosting.Value.Mode == HostingMode.Desktop ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        (settings, backups) = await Runner.RunAsync<BackupService, (BackupSettings, IReadOnlyList<BackupFile>)>(
+            s => Task.FromResult((s.GetSettings(), s.List())));
+        enabled = settings.Enabled;
+        folder = settings.Folder;
+        interval = Intervals.Any(i => i.Hours == settings.IntervalHours) ? settings.IntervalHours : 24;
+        keep = settings.Keep;
+    }
+
+    private Task SaveAsync() => RunAsync(s =>
+    {
+        s.SaveSettings(enabled, folder, interval, keep);
+        status = "Backup settings saved.";
+        return Task.CompletedTask;
+    });
+
+    private Task BackUpNowAsync() => RunAsync(async s =>
+    {
+        s.SaveSettings(enabled, folder, interval, keep);
+        var file = await s.RunAsync();
+        status = $"Backed up to {file.Path}.";
+    });
+
+    private async Task RestoreAsync(BackupFile backup)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm",
+                $"Restore the backup from {backup.CreatedUtc.ToLocalTime():g}? Everything changed since then is replaced (a backup of the current data is made first)."))
+        {
+            return;
+        }
+
+        await RunAsync(async s =>
+        {
+            await s.RestoreAsync(backup.Path);
+            // Every view reloads from the restored data.
+            Navigation.NavigateTo("/", forceLoad: true);
+        });
+    }
+
+    private async Task RunAsync(Func<BackupService, Task> work)
+    {
+        busy = true;
+        error = status = null;
+        try
+        {
+            await Runner.RunAsync(work);
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

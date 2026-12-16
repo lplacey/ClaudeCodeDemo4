@@ -28,6 +28,12 @@ public class ManuscriptNode : EntityBase
     public int WordCount { get; set; }
 
     public int CharacterCount { get; set; }
+
+    /// <summary>
+    /// Set aside in the Stash (catalog 3.11): hidden from the manuscript, its counts and exports, with everything
+    /// beneath it, but kept so it can be put back.
+    /// </summary>
+    public bool IsStashed { get; set; }
 }
 
 public enum ManuscriptNodeType

@@ -1,0 +1,138 @@
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@inject ServiceRunner Runner
+
+@* The traditional outline (catalog 4.1, 3.21): the manuscript as a hierarchy of titles, statuses and summaries, edited in place. *@
+<div class="tf-outline" data-testid="outline-view">
+    @if (error is not null)
+    {
+        <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+    }
+    <table class="tf-outline-table">
+        <thead>
+            <tr>
+                <th scope="col">Title</th>
+                <th scope="col" class="tf-outline-status">Status</th>
+                <th scope="col">Summary</th>
+                <th scope="col" class="tf-outline-words">Words</th>
+                <th scope="col" class="tf-outline-actions"><span class="tf-visually-hidden">Actions</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var node in Tree.Nodes)
+            {
+                if (node.NodeType.IsContainer())
+                {
+                    <tr class="tf-outline-section" @key="node.Id">
+                        <th colspan="3" scope="rowgroup">@node.Title</th>
+                        <td class="tf-outline-words">@Tree.TotalWords(node.Id).ToString("N0")</td>
+                        <td class="tf-outline-actions">
+                            @if (CanEdit && node.NodeType == ManuscriptNodeType.Body)
+                            {
+                                <button class="tf-btn tf-btn-small" data-testid="outline-add-chapter" @onclick="() => AddAsync(ManuscriptNodeType.Chapter, node.Id)">+ Chapter</button>
+                            }
+                        </td>
+                    </tr>
+                    continue;
+                }
+
+                var siblings = Tree.ChildrenOf(node.ParentId!.Value).ToList();
+                var index = siblings.FindIndex(s => s.Id == node.Id);
+                <tr class="tf-outline-row tf-outline-@node.NodeType.ToString().ToLowerInvariant() @(node.Id == ActiveNodeId ? "is-active" : "")" @key="node.Id" data-node-id="@node.Id">
+                    <td class="tf-outline-title" style="--tf-depth:@(node.Depth - 1)">
+                        <span aria-hidden="true">@NodeIcons.For(node.NodeType)</span>
+                        <input class="tf-input" value="@node.Title" aria-label="Title" disabled="@(!CanEdit)"
+                               @onchange="e => SaveAsync(node, title: e.Value as string)" />
+                    </td>
+                    <td class="tf-outline-status">
+                        <select class="tf-input" value="@node.Status" aria-label="Status of @node.Title" disabled="@(!CanEdit)"
+                                @onchange="e => SaveAsync(node, status: Enum.TryParse<NodeStatus>(e.Value as string, out var s) ? s : null)">
+                            @foreach (var status in Enum.GetValues<NodeStatus>())
+                            {
+                                <option value="@status">@NodeIcons.Label(status)</option>
+                            }
+                        </select>
+                    </td>
+                    <td class="tf-outline-summary">
+                        <textarea class="tf-input" rows="@Rows(Summaries.GetValueOrDefault(node.Id))" placeholder="What happens here?" aria-label="Summary of @node.Title" disabled="@(!CanEdit)"
+                                  @onchange="e => SaveAsync(node, summary: e.Value as string ?? string.Empty)">@Summaries.GetValueOrDefault(node.Id)</textarea>
+                    </td>
+                    <td class="tf-outline-words">@Tree.TotalWords(node.Id).ToString("N0")</td>
+                    <td class="tf-outline-actions">
+                        <button class="tf-icon-btn" title="Open" aria-label="Open @node.Title" @onclick="() => OnOpen.InvokeAsync(node.Id)">↗</button>
+                        @if (CanEdit)
+                        {
+                            <button class="tf-icon-btn" title="Move up" aria-label="Move @node.Title up" disabled="@(index == 0)" @onclick="() => MoveAsync(node, index - 1)">↑</button>
+                            <button class="tf-icon-btn" title="Move down" aria-label="Move @node.Title down" disabled="@(index == siblings.Count - 1)" @onclick="() => MoveAsync(node, index + 1)">↓</button>
+                            @if (node.NodeType is ManuscriptNodeType.Chapter or ManuscriptNodeType.Part)
+                            {
+                                var childType = node.NodeType == ManuscriptNodeType.Part ? "chapter" : "scene";
+                                <button class="tf-icon-btn" title="Add a @childType inside" aria-label="Add a @childType to @node.Title"
+                                        @onclick="() => AddAsync(node.NodeType == ManuscriptNodeType.Part ? ManuscriptNodeType.Chapter : ManuscriptNodeType.Scene, node.Id)">＋</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ProjectId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ManuscriptTree Tree { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, string> Summaries { get; set; } = default!;
+
+    [Parameter]
+    public Guid? ActiveNodeId { get; set; }
+
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpen { get; set; }
+
+    /// <summary>Something in the manuscript changed; the writing view reloads the tree and tells other windows.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private string? error;
+
+    private static int Rows(string? text) => Math.Clamp((text?.Length ?? 0) / 70 + 1, 1, 4);
+
+    private Task SaveAsync(NodeSummary node, string? title = null, NodeStatus? status = null, string? summary = null) =>
+        RunAsync(async s =>
+        {
+            var input = new NodeDetailsInput
+            {
+                Title = title ?? node.Title,
+                Status = status ?? node.Status,
+                Summary = summary ?? Summaries.GetValueOrDefault(node.Id),
+            };
+            await s.UpdateDetailsAsync(node.Id, input);
+        });
+
+    private Task MoveAsync(NodeSummary node, int index) => RunAsync(s => s.MoveAsync(node.Id, node.ParentId!.Value, index));
+
+    private Task AddAsync(ManuscriptNodeType type, Guid parent) => RunAsync(s => s.CreateAsync(ProjectId, type, parent));
+
+    private async Task RunAsync(Func<ManuscriptService, Task> change)
+    {
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
+        {
+            error = ex.Message;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+}

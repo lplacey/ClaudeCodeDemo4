@@ -1,5 +1,6 @@
 @page "/projects/new"
 @page "/projects/{Id:guid}"
+@using TomeFoundry.Application.Templates
 @inject ServiceRunner Runner
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
@@ -78,6 +79,41 @@
                             <InputCheckbox @bind-Value="input.IsArchived" /> Archived
                         </label>
                     </div>
+                    @if (IsNew && templates is not null)
+                    {
+                        <fieldset class="tf-templates" data-testid="template-chooser">
+                            <legend>Start from</legend>
+                            @foreach (var group in templates.GroupBy(t => t.Category))
+                            {
+                                <div class="tf-menu-label">@group.Key</div>
+                                <div class="tf-template-grid">
+                                    @foreach (var template in group)
+                                    {
+                                        <label class="tf-template @(template.Key == templateKey ? "is-selected" : "")" data-testid="@($"template-{template.Key}")">
+                                            <input type="radio" name="tf-template" checked="@(template.Key == templateKey)" @onchange="() => templateKey = template.Key" />
+                                            <span class="tf-template-text">
+                                                <strong>@template.Name</strong>
+                                                <span class="tf-muted">@template.Description</span>
+                                                <span class="tf-muted">@TemplateCounts(template)</span>
+                                            </span>
+                                            @if (template.IsCustom)
+                                            {
+                                                <button type="button" class="tf-icon-btn tf-note-action" title="Delete this template" aria-label="Delete @template.Name"
+                                                        @onclick="() => DeleteTemplateAsync(template)" @onclick:preventDefault="true">✕</button>
+                                            }
+                                        </label>
+                                    }
+                                </div>
+                            }
+                            @if (templates.FirstOrDefault(t => t.Key == templateKey) is { Outline.Count: > 0 } chosen)
+                            {
+                                <details class="tf-template-outline">
+                                    <summary>Structure of “@chosen.Name”</summary>
+                                    <pre>@string.Join("\n", chosen.Outline)</pre>
+                                </details>
+                            }
+                        </fieldset>
+                    }
                     <div class="tf-form-actions">
                         <button type="submit" class="tf-btn tf-btn-primary">@(IsNew ? "Create project" : "Save changes")</button>
                         <a class="tf-btn" href="/">Cancel</a>
@@ -119,6 +155,16 @@
                         </label>
                         <p class="tf-muted">PNG, JPEG, GIF or WebP, up to @(StorageOptions.Value.MaxUploadBytes / (1024 * 1024)) MB.</p>
                     }
+
+                    <h2 class="tf-section-gap">Save as a template</h2>
+                    <form class="tf-form" @onsubmit="SaveTemplateAsync" @onsubmit:preventDefault="true" data-testid="save-template">
+                        <label>Template name <input class="tf-input" @bind="templateName" data-testid="save-template-name" /></label>
+                        <label>Description <input class="tf-input" @bind="templateDescription" /></label>
+                        <label class="tf-check"><input type="checkbox" @bind="templateText" /> Include the text</label>
+                        <label class="tf-check"><input type="checkbox" @bind="templateBible" /> Include the Story Bible</label>
+                        <button class="tf-btn" type="submit" disabled="@busy">Save template</button>
+                    </form>
+                    <p class="tf-muted">New projects can then start from it. Stashed items aren't included.</p>
                 </section>
             }
         </div>
@@ -142,6 +188,20 @@
     private bool confirmDelete;
     private string? error;
     private string? status;
+    private IReadOnlyList<TemplateSummary>? templates;
+    private string templateKey = TemplateService.BlankKey;
+    private string templateName = "";
+    private string? templateDescription;
+    private bool templateText;
+    private bool templateBible = true;
+
+    private static string TemplateCounts(TemplateSummary template) =>
+        string.Join(" · ", new[]
+        {
+            template.Chapters > 0 ? $"{template.Chapters} chapters" : null,
+            template.Scenes > 0 ? $"{template.Scenes} scenes" : null,
+            template.StoryElements > 0 ? $"{template.StoryElements} Story Bible entries" : null,
+        }.Where(s => s is not null));
 
     protected override async Task OnParametersSetAsync()
     {
@@ -154,6 +214,7 @@
             input = new ProjectInput();
             canEdit = true;
             canManage = false;
+            templates = await Runner.RunAsync<TemplateService, IReadOnlyList<TemplateSummary>>(s => s.ListAsync());
             return;
         }
 
@@ -189,9 +250,11 @@
         {
             if (IsNew)
             {
-                var id = await Runner.RunAsync<ProjectService, Guid>(s => s.CreateAsync(input!));
+                var created = await Runner.RunAsync<TemplateService, TemplateProject>(s => s.CreateProjectAsync(input!, templateKey));
                 session!.NotifyProjectsChanged();
-                Navigation.NavigateTo($"/projects/{id}/write");
+                Navigation.NavigateTo(created.FirstDocumentId is { } doc
+                    ? $"/projects/{created.ProjectId}/write?doc={doc}"
+                    : $"/projects/{created.ProjectId}/write");
                 return;
             }
 
@@ -239,6 +302,46 @@
         finally
         {
             busy = false;
+        }
+    }
+
+    /// <summary>Saves this project's structure as one of the writer's own templates (catalog 1.4).</summary>
+    private async Task SaveTemplateAsync()
+    {
+        busy = true;
+        error = status = null;
+        try
+        {
+            await Runner.RunAsync<TemplateService, string>(s => s.SaveFromProjectAsync(Id!.Value, templateName, templateDescription, templateText, templateBible));
+            status = $"Saved the template “{templateName.Trim()}”. Choose it when you create a project.";
+            templateName = "";
+            templateDescription = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteTemplateAsync(TemplateSummary template)
+    {
+        try
+        {
+            await Runner.RunAsync<TemplateService>(s => s.DeleteAsync(template.Key));
+            if (templateKey == template.Key)
+            {
+                templateKey = TemplateService.BlankKey;
+            }
+
+            templates = await Runner.RunAsync<TemplateService, IReadOnlyList<TemplateSummary>>(s => s.ListAsync());
+        }
+        catch (NotFoundException ex)
+        {
+            error = ex.Message;
         }
     }
 

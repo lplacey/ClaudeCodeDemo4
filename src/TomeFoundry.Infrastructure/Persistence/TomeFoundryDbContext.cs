@@ -2,12 +2,17 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Domain;
+using TomeFoundry.Domain.Comments;
+using TomeFoundry.Domain.Goals;
 using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
 using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
 using TomeFoundry.Domain.Research;
+using TomeFoundry.Domain.StoryBible;
 using TomeFoundry.Domain.Styles;
+using TomeFoundry.Domain.Templates;
+using TomeFoundry.Domain.Versioning;
 using TomeFoundry.Domain.Workspace;
 
 namespace TomeFoundry.Infrastructure.Persistence;
@@ -34,6 +39,18 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
     public DbSet<ResearchItem> ResearchItems => Set<ResearchItem>();
 
     public DbSet<ResearchLink> ResearchLinks => Set<ResearchLink>();
+
+    public DbSet<StoryElement> StoryElements => Set<StoryElement>();
+
+    public DbSet<Comment> Comments => Set<Comment>();
+
+    public DbSet<Snapshot> Snapshots => Set<Snapshot>();
+
+    public DbSet<WritingSession> WritingSessions => Set<WritingSession>();
+
+    public DbSet<WritingTask> WritingTasks => Set<WritingTask>();
+
+    public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -109,6 +126,54 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
         {
             e.HasIndex(l => new { l.ProjectId, l.NodeId });
             e.HasIndex(l => l.ResearchItemId);
+        });
+
+        modelBuilder.Entity<StoryElement>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(200).IsRequired();
+            e.Property(s => s.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(s => s.Tagline).HasMaxLength(200);
+            e.Property(s => s.FieldsJson).HasMaxLength(32000);
+            e.HasIndex(s => new { s.ProjectId, s.Type, s.SortOrder });
+            e.HasOne<Project>().WithMany().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Comment>(e =>
+        {
+            e.Property(c => c.TargetType).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.Quote).HasMaxLength(1000);
+            e.Property(c => c.Body).HasMaxLength(4000).IsRequired();
+            e.Property(c => c.AuthorName).HasMaxLength(200);
+            e.HasIndex(c => new { c.TargetType, c.TargetId });
+            e.HasIndex(c => c.ProjectId);
+        });
+
+        modelBuilder.Entity<Snapshot>(e =>
+        {
+            e.Property(s => s.TargetType).HasConversion<string>().HasMaxLength(20);
+            e.Property(s => s.Label).HasMaxLength(200);
+            e.HasIndex(s => new { s.TargetType, s.TargetId, s.CreatedUtc });
+            e.HasIndex(s => s.ProjectId);
+        });
+
+        modelBuilder.Entity<WritingSession>(e =>
+        {
+            e.Ignore(s => s.NetWords);
+            e.HasIndex(s => new { s.ProjectId, s.OwnerId, s.Day });
+            e.HasOne<Project>().WithMany().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WritingTask>(e =>
+        {
+            e.Property(t => t.Title).HasMaxLength(300).IsRequired();
+            e.HasIndex(t => new { t.ProjectId, t.SortOrder });
+            e.HasOne<Project>().WithMany().HasForeignKey(t => t.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProjectTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(200).IsRequired();
+            e.Property(t => t.Description).HasMaxLength(1000);
         });
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(t => typeof(EntityBase).IsAssignableFrom(t.ClrType)))

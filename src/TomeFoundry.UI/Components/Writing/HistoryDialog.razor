@@ -1,0 +1,192 @@
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Application.Versioning
+@inject ServiceRunner Runner
+@inject IJSRuntime JS
+
+@* Revision history (catalog 10.8–10.10, 16.2–16.4): snapshots of the document, automatic and taken by the writer.
+   Restoring keeps the current text as a snapshot first, so a restore can be undone. *@
+<div class="tf-dialog-backdrop" @onclick="OnClose">
+    <div class="tf-dialog tf-dialog-wide" role="dialog" aria-modal="true" aria-label="History" @onclick:stopPropagation="true" data-testid="history-dialog">
+        <header class="tf-dialog-header">
+            <h2>History of “@Title”</h2>
+            <button class="tf-icon-btn" aria-label="Close" @onclick="OnClose">✕</button>
+        </header>
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">@error</div>
+        }
+        @if (status is not null)
+        {
+            <div class="tf-alert tf-alert-ok" role="status">@status</div>
+        }
+        @if (CanEdit)
+        {
+            <form class="tf-history-take" @onsubmit="TakeAsync" @onsubmit:preventDefault="true">
+                <input class="tf-input" placeholder="Label, for example “Before the big rewrite”" aria-label="Snapshot label" data-testid="history-label" @bind="label" />
+                <button class="tf-btn tf-btn-primary" type="submit" disabled="@busy" data-testid="history-take">📸 Take snapshot</button>
+                @if (ChapterId is { } chapter && ChapterTitle is { } chapterTitle)
+                {
+                    <button class="tf-btn" type="button" disabled="@busy" title="Snapshot every scene in the chapter" @onclick="() => TakeAllAsync(chapter, chapterTitle)">📸 Whole “@chapterTitle”</button>
+                }
+            </form>
+        }
+        <div class="tf-history">
+            <ul class="tf-history-list" data-testid="history-list">
+                @if (snapshots is null)
+                {
+                    <li class="tf-muted">Loading…</li>
+                }
+                else if (snapshots.Count == 0)
+                {
+                    <li class="tf-muted">No snapshots yet. One is kept automatically when you start editing a document that already has text.</li>
+                }
+                else
+                {
+                    @foreach (var snapshot in snapshots)
+                    {
+                        <li @key="snapshot.Id">
+                            <button class="tf-history-item @(snapshot.Id == selected?.Id ? "is-selected" : "")" @onclick="() => SelectAsync(snapshot)">
+                                <span class="tf-history-label">@(snapshot.IsAutomatic ? "⟲ " : "📸 ")@snapshot.Label</span>
+                                <span class="tf-muted">@snapshot.CreatedUtc.ToLocalTime().ToString("g") · @snapshot.WordCount.ToString("N0") words</span>
+                            </button>
+                        </li>
+                    }
+                }
+            </ul>
+            <section class="tf-history-preview" aria-label="Snapshot text">
+                @if (selected is null)
+                {
+                    <p class="tf-muted">Choose a snapshot to read it.</p>
+                }
+                else
+                {
+                    <div class="tf-history-actions">
+                        <strong>@selected.Label</strong>
+                        <span class="tf-muted">@WordChange()</span>
+                        <span class="tf-spacer"></span>
+                        @if (CanEdit)
+                        {
+                            <button class="tf-btn tf-btn-small" @onclick="DeleteAsync">Delete</button>
+                            <button class="tf-btn tf-btn-small tf-btn-primary" disabled="@busy" data-testid="history-restore" @onclick="RestoreAsync">Restore this version</button>
+                        }
+                    </div>
+                    <div class="tf-history-text tf-prose" data-testid="history-text">
+                        @foreach (var paragraph in selected.PlainText.Split('\n'))
+                        {
+                            <p>@paragraph</p>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid NodeId { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    /// <summary>The words in the document now, to show how a snapshot differs.</summary>
+    [Parameter]
+    public int CurrentWords { get; set; }
+
+    [Parameter]
+    public Guid? ChapterId { get; set; }
+
+    [Parameter]
+    public string? ChapterTitle { get; set; }
+
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Called before a snapshot or restore so the open editor saves pending typing first.</summary>
+    [Parameter]
+    public EventCallback OnFlush { get; set; }
+
+    [Parameter]
+    public EventCallback<SaveResult> OnRestored { get; set; }
+
+    private IReadOnlyList<SnapshotSummary>? snapshots;
+    private SnapshotDetails? selected;
+    private string label = "";
+    private bool busy;
+    private string? error;
+    private string? status;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        snapshots = await Runner.RunAsync<SnapshotService, IReadOnlyList<SnapshotSummary>>(s => s.ListAsync(NodeId));
+
+    private string WordChange()
+    {
+        var difference = CurrentWords - selected!.WordCount;
+        return $"{selected.WordCount:N0} words · {(difference == 0 ? "same length as now" : difference > 0 ? $"{difference:N0} fewer than now" : $"{-difference:N0} more than now")}";
+    }
+
+    private async Task SelectAsync(SnapshotSummary snapshot) =>
+        selected = await Runner.RunAsync<SnapshotService, SnapshotDetails>(s => s.GetAsync(snapshot.Id));
+
+    private Task TakeAsync() => RunAsync(async () =>
+    {
+        await OnFlush.InvokeAsync();
+        await Runner.RunAsync<SnapshotService, Guid>(s => s.TakeAsync(NodeId, label));
+        label = "";
+        status = "Snapshot taken.";
+    });
+
+    private Task TakeAllAsync(Guid chapter, string chapterTitle) => RunAsync(async () =>
+    {
+        await OnFlush.InvokeAsync();
+        var count = await Runner.RunAsync<SnapshotService, int>(s => s.TakeAllAsync(chapter, string.IsNullOrWhiteSpace(label) ? null : label));
+        label = "";
+        status = $"Kept {count} document{(count == 1 ? "" : "s")} in “{chapterTitle}”.";
+    });
+
+    private Task RestoreAsync() => RunAsync(async () =>
+    {
+        await OnFlush.InvokeAsync();
+        var result = await Runner.RunAsync<SnapshotService, SaveResult>(s => s.RestoreAsync(selected!.Id));
+        status = $"Restored “{selected!.Label}”. The text it replaced was kept as a snapshot.";
+        await OnRestored.InvokeAsync(result);
+    });
+
+    private async Task DeleteAsync()
+    {
+        if (await JS.InvokeAsync<bool>("confirm", $"Delete the snapshot “{selected!.Label}”?"))
+        {
+            await RunAsync(async () =>
+            {
+                await Runner.RunAsync<SnapshotService>(s => s.DeleteAsync(selected!.Id));
+                selected = null;
+                status = null;
+            });
+        }
+    }
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await work();
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            status = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

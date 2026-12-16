@@ -1,0 +1,33 @@
+{
+  "name": "Screenplay",
+  "description": "A feature film in three acts and eight sequences (about 90–120 pages). Screenplay formatting arrives in a later phase; this sets up the structure.",
+  "category": "Guided",
+  "frontMatter": [ { "type": "Page", "title": "Title Page", "summary": "Title, \"Written by\", your name and contact details." } ],
+  "body": [
+    { "type": "Part", "title": "Act One", "summary": "Pages 1–25 or so.", "children": [
+      { "type": "Chapter", "title": "Sequence A: Status quo", "summary": "Pages 1–12. Introduce the protagonist, the world and the tone. End with the inciting incident.", "children": [
+        { "type": "Scene", "title": "Opening scene", "summary": "INT./EXT. LOCATION - DAY/NIGHT. Hook the audience in the first page." },
+        { "type": "Scene", "title": "Inciting incident" }
+      ] },
+      { "type": "Chapter", "title": "Sequence B: Predicament", "summary": "Pages 12–25. The protagonist wrestles with the new situation and commits to the goal.", "children": [
+        { "type": "Scene", "title": "Lock-in", "summary": "The end of Act One: the protagonist is locked into the conflict." }
+      ] }
+    ] },
+    { "type": "Part", "title": "Act Two", "summary": "Pages 25–90 or so.", "children": [
+      { "type": "Chapter", "title": "Sequence C: First obstacle", "summary": "The first attempt to solve the problem, and a new world to learn.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+      { "type": "Chapter", "title": "Sequence D: Midpoint", "summary": "Around page 55. A twist or revelation that raises the stakes.", "children": [ { "type": "Scene", "title": "Midpoint" } ] },
+      { "type": "Chapter", "title": "Sequence E: Complications", "summary": "New plans, new obstacles. Subplots come to the fore.", "children": [ { "type": "Scene", "title": "Scene 1" } ] },
+      { "type": "Chapter", "title": "Sequence F: Low point", "summary": "Around page 85. The protagonist's lowest moment.", "children": [ { "type": "Scene", "title": "All is lost" } ] }
+    ] },
+    { "type": "Part", "title": "Act Three", "summary": "Pages 90–110 or so.", "children": [
+      { "type": "Chapter", "title": "Sequence G: Climax", "summary": "The final confrontation.", "children": [ { "type": "Scene", "title": "Climax" } ] },
+      { "type": "Chapter", "title": "Sequence H: Resolution", "summary": "The new equilibrium. Keep it short.", "children": [ { "type": "Scene", "title": "Final scene" } ] }
+    ] }
+  ],
+  "backMatter": [],
+  "storyElements": [
+    { "type": "Character", "name": "Protagonist", "tagline": "Lead role" },
+    { "type": "Character", "name": "Antagonist", "tagline": "Opposition" },
+    { "type": "Location", "name": "Main location", "tagline": "INT. / EXT." }
+  ]
+}

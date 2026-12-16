@@ -1,9 +1,13 @@
 @page "/projects/{ProjectId:guid}/write"
 @implements IAsyncDisposable
+@using TomeFoundry.Application.Comments
 @using TomeFoundry.Application.Manuscript
 @using TomeFoundry.Application.Research
+@using TomeFoundry.Application.StoryBible
 @using TomeFoundry.Application.Styles
+@using TomeFoundry.Domain
 @using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.StoryBible
 @using TomeFoundry.UI.Components.Writing
 @inject ServiceRunner Runner
 @inject WorkspaceSessionService Sessions
@@ -51,12 +55,24 @@ else
                 }
             </div>
             <div class="tf-write-actions">
+                <div class="tf-view-switch" role="group" aria-label="Manuscript view">
+                    @foreach (var (view, glyph, name) in Views)
+                    {
+                        <button class="tf-tb-btn @(state.View == view ? "is-on" : "")" title="@name" aria-label="@name" aria-pressed="@(state.View == view)"
+                                data-testid="@($"view-{view.ToString().ToLowerInvariant()}")" @onclick="() => SetView(view)">@glyph</button>
+                    }
+                </div>
+                <span class="tf-tb-sep" aria-hidden="true"></span>
                 <button class="tf-tb-btn @(state.Continuous is not null ? "is-on" : "")" title="Continuous view: the chapter with all its scenes" aria-label="Continuous view"
                         aria-pressed="@(state.Continuous is not null)" @onclick="ToggleContinuous">≡</button>
                 <button class="tf-tb-btn @(state.Split ? "is-on" : "")" title="Split screen (Ctrl+\)" aria-label="Split screen" aria-pressed="@state.Split" @onclick="ToggleSplit">⫿</button>
                 <button class="tf-tb-btn" title="Find (Ctrl+F)" aria-label="Find" @onclick="() => OpenFind(false)">🔍</button>
                 <button class="tf-tb-btn" title="Split at the cursor (Ctrl+Shift+K)" aria-label="Split at the cursor" disabled="@(!canEdit || activeEditor is null || activeNodeId is null)" @onclick="SplitAtCursorAsync">✂</button>
                 <button class="tf-tb-btn" title="Merge with the next item of the same kind" aria-label="Merge with next" disabled="@(!canEdit || activeNodeId is null)" @onclick="MergeWithNextAsync">⤓</button>
+                <button class="tf-tb-btn" title="Comment on the selected text (Ctrl+Alt+M)" aria-label="Comment on the selection" data-testid="comment-add"
+                        disabled="@(!canEdit || activeEditor is null || activeNodeId is null || state.View != ManuscriptView.Document)" @onclick="StartCommentAsync">💬</button>
+                <button class="tf-tb-btn" title="History and snapshots (Ctrl+Alt+H)" aria-label="History" data-testid="history-open"
+                        disabled="@(activeNodeId is null)" @onclick="OpenHistoryAsync">🕘</button>
                 <span class="tf-tb-sep" aria-hidden="true"></span>
                 <button class="tf-tb-btn @(writing.DistractionFree ? "is-on" : "")" title="Distraction-free writing (Ctrl+Shift+F)" aria-label="Distraction-free writing"
                         aria-pressed="@writing.DistractionFree" data-testid="mode-distraction-free" @onclick="() => SetMode(WritingMode.DistractionFree, !writing.DistractionFree)">◎</button>
@@ -78,13 +94,14 @@ else
                 }
                 <button class="tf-tb-btn" title="Export (Ctrl+Shift+E)" aria-label="Export" data-testid="export-open-dialog" @onclick="() => showExport = true">⇪</button>
                 <span class="tf-tb-sep" aria-hidden="true"></span>
+                <a class="tf-tb-btn" href="/projects/@ProjectId/bible" title="Story Bible" aria-label="Story Bible" data-testid="story-bible-open">📚</a>
                 <button class="tf-tb-btn" title="Style sheet" aria-label="Style sheet" @onclick="() => showStyles = true">Aa</button>
                 <button class="tf-tb-btn" title="Keyboard shortcuts (Ctrl+/)" aria-label="Keyboard shortcuts" @onclick="() => showShortcuts = true">⌨</button>
                 <a class="tf-tb-btn" href="/projects/@ProjectId" title="Project details" aria-label="Project details">ⓘ</a>
             </div>
         </div>
 
-        <EditorToolbar Selection="selection" Styles="styles" Disabled="@(!canEdit || activeEditor is null)" OnCommand="RunCommandAsync" />
+        <EditorToolbar Selection="selection" Styles="styles" Disabled="@(!canEdit || activeEditor is null || (state.View != ManuscriptView.Document && activePane == 0))" OnCommand="RunCommandAsync" />
 
         @if (findOpen)
         {
@@ -94,7 +111,17 @@ else
 
         <div class="tf-panes @(state.Split ? "is-split" : "")">
             <section class="tf-pane @(state.Split && activePane == 0 ? "is-focused" : "")" aria-label="Main document">
-                @if (state.Continuous is { } root && tree.Find(root) is { } rootNode)
+                @if (state.View == ManuscriptView.Outline)
+                {
+                    <OutlineView ProjectId="ProjectId" Tree="tree" Summaries="summaries" ActiveNodeId="activeNodeId" CanEdit="canEdit"
+                                 OnOpen="OpenFromViewAsync" OnChanged="StructureChangedAsync" />
+                }
+                else if (state.View == ManuscriptView.Corkboard)
+                {
+                    <CorkboardView ProjectId="ProjectId" Tree="tree" Summaries="summaries" RootId="state.CorkboardRoot" ActiveNodeId="activeNodeId" CanEdit="canEdit"
+                                   OnOpen="OpenFromViewAsync" OnRootChanged="SetCorkboardRoot" OnChanged="StructureChangedAsync" />
+                }
+                else if (state.Continuous is { } root && tree.Find(root) is { } rootNode)
                 {
                     <ContinuousView @ref="continuous" RootNodeId="root" ActiveNodeId="activeNodeId" ReadOnly="!canEdit" Typewriter="writing.Typewriter"
                                     OnFocused="x => OnEditorFocused(0, x.NodeId, x.Editor)"
@@ -119,7 +146,14 @@ else
             @if (state.Split)
             {
                 <section class="tf-pane @(activePane == 1 ? "is-focused" : "")" aria-label="@(state.Reference is null ? "Second document" : "Reference")">
-                    @if (state.Reference is { } reference)
+                    @if (state.Reference is { } element && state.ReferenceKind == ReferenceKind.StoryElement)
+                    {
+                        <StoryElementEditor @key="element" ElementId="element" ReadOnly="!canEdit" CanAnnotate="canAnnotate" IsActive="activePane == 1"
+                                            OnClose="CloseReference" OnRemoved="CloseReference" OnFocused="OnReferenceFocused"
+                                            OnSelectionChanged="s => { if (activeNodeId is null) selection = s; }"
+                                            OnSaveStatusChanged="s => OnSaveStatus(element, s)" />
+                    }
+                    else if (state.Reference is { } reference)
                     {
                         <ResearchViewer @key="reference" ResearchId="reference" ReadOnly="!canEdit" IsActive="activePane == 1"
                                         OnClose="CloseReference" OnFocused="OnReferenceFocused"
@@ -149,6 +183,15 @@ else
                                             @foreach (var r in research)
                                             {
                                                 <option value="r:@r.Id">@ResearchDisplay.Icon(r.Kind) @r.Title</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                    @if (elements.Count > 0)
+                                    {
+                                        <optgroup label="Story Bible">
+                                            @foreach (var e in elements)
+                                            {
+                                                <option value="s:@e.Id">@e.Type.Icon() @e.Name</option>
                                             }
                                         </optgroup>
                                     }
@@ -215,6 +258,33 @@ else
     {
         <ShortcutsDialog OnClose="() => showShortcuts = false" />
     }
+    @if (historyFor is { } historyNode && tree.Find(historyNode) is { } historyItem)
+    {
+        var historyChapter = tree.ChapterOf(historyNode);
+        <HistoryDialog NodeId="historyNode" Title="@historyItem.Title" CanEdit="canEdit"
+                       CurrentWords="@(docStats.TryGetValue(historyNode, out var hs) ? hs.Words : historyItem.WordCount)"
+                       ChapterId="historyChapter?.Id" ChapterTitle="@historyChapter?.Title"
+                       OnClose="() => historyFor = null" OnFlush="FlushActiveAsync" OnRestored="r => RestoredAsync(historyNode)" />
+    }
+    @if (commentQuote is not null)
+    {
+        <div class="tf-dialog-backdrop" @onclick="() => commentQuote = null">
+            <div class="tf-dialog" role="dialog" aria-modal="true" aria-label="New comment" @onclick:stopPropagation="true" data-testid="comment-dialog">
+                <header class="tf-dialog-header">
+                    <h2>Comment</h2>
+                    <button class="tf-icon-btn" aria-label="Close" @onclick="() => commentQuote = null">✕</button>
+                </header>
+                <blockquote class="tf-comment-quote">@commentQuote</blockquote>
+                <form class="tf-form" @onsubmit="AddCommentAsync" @onsubmit:preventDefault="true">
+                    <textarea class="tf-input" rows="4" placeholder="Your comment" aria-label="Comment" data-testid="comment-text" @bind="commentDraft" @bind:event="oninput"></textarea>
+                    <div class="tf-form-actions">
+                        <button class="tf-btn tf-btn-primary" type="submit" data-testid="comment-save" disabled="@string.IsNullOrWhiteSpace(commentDraft)">Comment</button>
+                        <button class="tf-btn" type="button" @onclick="() => commentQuote = null">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
     @if (toast is not null)
     {
         <div class="tf-toast" role="status" @onclick="() => toast = null">@toast</div>
@@ -259,7 +329,23 @@ else
     private bool fullscreen;
     private WritingModes writing = new();
     private IReadOnlyList<ResearchSummary> research = [];
+    private IReadOnlyList<StoryElementSummary> elements = [];
+    private IReadOnlyDictionary<Guid, string> summaries = new Dictionary<Guid, string>();
+    private bool canAnnotate;
+    private Guid? historyFor;
+    private string? commentQuote;
+    private string commentDraft = "";
+    private DocumentEditor? commentEditor;
+    private Guid? commentNode;
+    private CommentFocusRequest? pendingCommentFocus;
     private string? toast;
+
+    private static readonly (ManuscriptView View, string Glyph, string Name)[] Views =
+    [
+        (ManuscriptView.Document, "✍", "Document"),
+        (ManuscriptView.Outline, "☰", "Outline"),
+        (ManuscriptView.Corkboard, "▦", "Corkboard"),
+    ];
     private IJSObjectReference? shortcutsModule;
     private IJSObjectReference? shortcutsHandle;
     private bool shortcutsRegistered;
@@ -308,6 +394,12 @@ else
 
         if (project is not null && Doc is { } doc && doc != handledDoc)
         {
+            // Opening a document (anything after the page's first load) shows it, even from the outline or corkboard.
+            if (handledDoc is not null && state?.View != ManuscriptView.Document)
+            {
+                SetView(ManuscriptView.Document);
+            }
+
             handledDoc = doc;
             if (tree?.Find(doc) is null)
             {
@@ -338,10 +430,12 @@ else
         }
 
         canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+        canAnnotate = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Annotate);
         if (session is null)
         {
             session = await Sessions.GetAsync(CurrentUser.UserId);
             session.Changed += OnSessionChanged;
+            session.CommentFocusRequested += OnCommentFocusRequested;
         }
 
         session.SelectProject(project.Id, project.Title);
@@ -349,6 +443,7 @@ else
         await ReloadTreeAsync();
         await ReloadStylesAsync();
         await ReloadResearchAsync();
+        await ReloadElementsAsync();
 
         if (Doc is null && state!.Active is null && state.Continuous is null && tree!.FirstDocument() is { } first)
         {
@@ -378,6 +473,180 @@ else
         if (continuous is not null)
         {
             await continuous.ReloadIfStructureChangedAsync(tree);
+        }
+
+        // Summaries are only shown by the outline and corkboard; the document view doesn't need them on every autosave.
+        if (state.View != ManuscriptView.Document)
+        {
+            summaries = await Runner.RunAsync<ManuscriptService, IReadOnlyDictionary<Guid, string>>(s => s.GetSummariesAsync(ProjectId));
+        }
+    }
+
+    /// <summary>Story Bible entries, offered in the second pane's chooser.</summary>
+    private async Task ReloadElementsAsync() =>
+        elements = await Runner.RunAsync<StoryBibleService, IReadOnlyList<StoryElementSummary>>(s => s.ListAsync(ProjectId));
+
+    // ---------------------------------------------------------------- outline and corkboard (catalog 3.21, 4.1, 4.3)
+
+    private void SetView(ManuscriptView view)
+    {
+        session!.Update(l => l.EditorState(ProjectId).SetView(view));
+        state = session.Snapshot().EditorState(ProjectId);
+        if (view != ManuscriptView.Document)
+        {
+            activeEditor = null;
+            _ = InvokeAsync(async () =>
+            {
+                summaries = await Runner.RunAsync<ManuscriptService, IReadOnlyDictionary<Guid, string>>(s => s.GetSummariesAsync(ProjectId));
+                StateHasChanged();
+            });
+        }
+    }
+
+    private void SetCorkboardRoot(Guid? root)
+    {
+        session!.Update(l => l.EditorState(ProjectId).SetCorkboardRoot(root));
+        state = session.Snapshot().EditorState(ProjectId);
+    }
+
+    private async Task OpenFromViewAsync(Guid nodeId)
+    {
+        SetView(ManuscriptView.Document);
+        if (tree?.Find(nodeId) is { } node && node.NodeType.IsContainer())
+        {
+            Show(nodeId);
+            return;
+        }
+
+        if (nodeId == activeNodeId && Doc == nodeId)
+        {
+            Show(nodeId);
+        }
+
+        await OpenAsync(nodeId);
+    }
+
+    private async Task StructureChangedAsync()
+    {
+        session!.NotifyManuscriptChanged();
+        await ReloadTreeAsync();
+    }
+
+    // ---------------------------------------------------------------- history (catalog 10.8–10.10, 16.2–16.4)
+
+    private async Task OpenHistoryAsync()
+    {
+        await FlushActiveAsync();
+        historyFor = activeNodeId;
+    }
+
+    private async Task FlushActiveAsync()
+    {
+        if (activeEditor is not null)
+        {
+            await activeEditor.FlushAsync();
+        }
+    }
+
+    /// <summary>Reloads the restored document's editor (a new editor instance picks up the restored text).</summary>
+    private async Task RestoredAsync(Guid nodeId)
+    {
+        generations[nodeId] = generations.GetValueOrDefault(nodeId) + 1;
+        if (activeNodeId == nodeId)
+        {
+            activeEditor = null;
+        }
+
+        session!.NotifyManuscriptChanged();
+        await ReloadTreeAsync();
+        if (continuous is not null)
+        {
+            await continuous.ReloadAllAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- comments on passages (catalog 2.18, 10.5)
+
+    private async Task StartCommentAsync()
+    {
+        if (activeEditor is null || activeNodeId is not { } nodeId || !canEdit)
+        {
+            return;
+        }
+
+        var quote = await activeEditor.GetSelectedTextAsync();
+        if (string.IsNullOrWhiteSpace(quote))
+        {
+            ShowToast("Select the passage to comment on first. To comment on the whole document, use the Comments panel.");
+            return;
+        }
+
+        commentEditor = activeEditor;
+        commentNode = nodeId;
+        commentQuote = quote;
+        commentDraft = "";
+    }
+
+    private async Task AddCommentAsync()
+    {
+        if (commentEditor is null || commentNode is not { } nodeId || commentQuote is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var id = await Runner.RunAsync<CommentService, Guid>(s => s.AddAsync(ProjectId, ContentTarget.Manuscript, nodeId, commentDraft, commentQuote));
+            if (!await commentEditor.RunAsync("addComment", id.ToString()))
+            {
+                ShowToast("The comment was saved, but the selection had changed, so it's on the whole document.");
+            }
+
+            await commentEditor.FlushAsync();
+            commentQuote = null;
+            session!.NotifyCommentsChanged();
+            await commentEditor.FocusCommentAsync(id);
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
+        {
+            ShowToast(ex.Message);
+        }
+    }
+
+    /// <summary>The Comments panel (in any window) asked to show a comment's passage: open its document, then select the passage.</summary>
+    private void OnCommentFocusRequested(CommentFocusRequest request)
+    {
+        if (request.ProjectId != ProjectId)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (state?.View != ManuscriptView.Document)
+            {
+                SetView(ManuscriptView.Document);
+            }
+
+            if (activeNodeId == request.NodeId && activeEditor is not null && state?.Continuous is null)
+            {
+                await FocusCommentAsync(request.CommentId);
+            }
+            else
+            {
+                pendingCommentFocus = request;
+                await OpenAsync(request.NodeId);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private async Task FocusCommentAsync(Guid commentId)
+    {
+        if (activeEditor is not null && !await activeEditor.FocusCommentAsync(commentId))
+        {
+            ShowToast("That comment is about the whole document, or its passage was deleted.");
         }
     }
 
@@ -477,6 +746,11 @@ else
         if (value?.StartsWith("r:", StringComparison.Ordinal) == true && Guid.TryParse(value[2..], out var researchId))
         {
             session!.Update(l => l.EditorState(ProjectId).ShowReference(researchId));
+            state = session.Snapshot().EditorState(ProjectId);
+        }
+        else if (value?.StartsWith("s:", StringComparison.Ordinal) == true && Guid.TryParse(value[2..], out var elementId))
+        {
+            session!.Update(l => l.EditorState(ProjectId).ShowReference(elementId, ReferenceKind.StoryElement));
             state = session.Snapshot().EditorState(ProjectId);
         }
         else if (Guid.TryParse(value, out var id))
@@ -588,6 +862,12 @@ else
     {
         activePane = pane;
         activeEditor = editor;
+        if (pendingCommentFocus is { } pending && pending.NodeId == nodeId)
+        {
+            pendingCommentFocus = null;
+            _ = InvokeAsync(() => FocusCommentAsync(pending.CommentId));
+        }
+
         if (activeNodeId != nodeId)
         {
             activeNodeId = nodeId;
@@ -652,7 +932,7 @@ else
             await ReloadTreeAsync();
             ShowToast($"Split into “{tree!.Find(newId)?.Title}”.");
         }
-        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
         {
             ShowToast(ex.Message);
         }
@@ -679,7 +959,7 @@ else
             await ReloadTreeAsync();
             ShowToast("Merged with the next item.");
         }
-        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
         {
             ShowToast(ex.Message);
         }
@@ -781,9 +1061,19 @@ else
             case "export":
                 showExport = true;
                 break;
+            case "comment":
+                await StartCommentAsync();
+                break;
+            case "history":
+                if (activeNodeId is not null)
+                {
+                    await OpenHistoryAsync();
+                }
+
+                break;
             case "escape":
                 // Esc leaves distraction-free writing unless it is closing something else first.
-                if (writing.DistractionFree && !findOpen && !showStyles && !showShortcuts && !showExport && !showImport && !viewMenuOpen)
+                if (writing.DistractionFree && !findOpen && !showStyles && !showShortcuts && !showExport && !showImport && !viewMenuOpen && historyFor is null && commentQuote is null)
                 {
                     SetMode(WritingMode.DistractionFree, false);
                 }
@@ -832,7 +1122,7 @@ else
 
     private void OnSessionChanged(WorkspaceChange change)
     {
-        if (change is not (WorkspaceChange.Manuscript or WorkspaceChange.Styles or WorkspaceChange.Research or WorkspaceChange.Layout))
+        if (change is not (WorkspaceChange.Manuscript or WorkspaceChange.Styles or WorkspaceChange.Research or WorkspaceChange.Layout or WorkspaceChange.StoryBible))
         {
             return;
         }
@@ -851,6 +1141,9 @@ else
                     break;
                 case WorkspaceChange.Styles:
                     await ReloadStylesAsync();
+                    break;
+                case WorkspaceChange.StoryBible:
+                    await ReloadElementsAsync();
                     break;
                 case WorkspaceChange.Research:
                     await ReloadResearchAsync();
@@ -878,6 +1171,7 @@ else
         if (session is not null)
         {
             session.Changed -= OnSessionChanged;
+            session.CommentFocusRequested -= OnCommentFocusRequested;
         }
 
         try

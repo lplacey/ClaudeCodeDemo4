@@ -34,19 +34,14 @@ public static class DatabaseInitializer
             }
         }
 
+        // A new index, or one written before the current content kinds were indexed, is rebuilt from the database.
         var index = scope.ServiceProvider.GetRequiredService<LuceneSearchIndex>();
-        if (index.IsEmpty)
+        if (index.IsEmpty || index.ContentVersion < SearchKinds.ContentVersion)
         {
-            var projects = await db.Projects.AsNoTracking().ToListAsync(cancellationToken);
-            foreach (var p in projects)
+            var count = await SearchIndexRebuilder.RebuildAsync(db, index, cancellationToken);
+            if (count > 0)
             {
-                index.Upsert(new SearchDocument(p.Id, p.Id, "project", p.Title,
-                    string.Join('\n', new[] { p.Genre, p.Author, p.Description }.Where(s => !string.IsNullOrWhiteSpace(s)))));
-            }
-
-            if (projects.Count > 0)
-            {
-                logger.LogInformation("Rebuilt search index for {Count} projects.", projects.Count);
+                logger.LogInformation("Rebuilt the search index ({Count} documents).", count);
             }
         }
     }

@@ -1,0 +1,297 @@
+@implements IDisposable
+@using Microsoft.Extensions.Options
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.Domain
+@using TomeFoundry.Domain.StoryBible
+@using TomeFoundry.UI.Components.Comments
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IOptions<StorageOptions> Storage
+@inject IJSRuntime JS
+
+@* A Story Bible profile (catalog 5.2, 5.5, 6.4, 6.5): name, short description, picture, fields, notes and comments.
+   Used on the Story Bible page and beside the manuscript. Fields save when they lose focus. *@
+<div class="tf-element" data-testid="story-element">
+    @if (missing)
+    {
+        <div class="tf-page-sheet tf-empty-doc">
+            <p>This Story Bible entry no longer exists.</p>
+            @if (OnClose.HasDelegate)
+            {
+                <button class="tf-btn" @onclick="OnClose">Close</button>
+            }
+        </div>
+    }
+    else if (element is null || input is null)
+    {
+        <p class="tf-loading">Loading…</p>
+    }
+    else
+    {
+        <header class="tf-reference-header">
+            <span class="tf-reference-icon" aria-hidden="true">@element.Type.Icon()</span>
+            <input class="tf-input tf-reference-title" value="@input.Name" aria-label="Name" disabled="@ReadOnly" data-testid="element-name"
+                   @onchange="e => SaveAsync(i => i.Name = e.Value as string ?? string.Empty)" />
+            <span class="tf-badge">@element.Type.Label()@(element.IsStashed ? " · in the Stash" : "")</span>
+            @if (!ReadOnly)
+            {
+                <div class="tf-menu-anchor">
+                    <button class="tf-tb-btn" title="More" aria-label="More actions" aria-expanded="@menuOpen" @onclick="() => menuOpen = !menuOpen">⋯</button>
+                    @if (menuOpen)
+                    {
+                        <div class="tf-menu tf-menu-right" role="menu" @onclick="() => menuOpen = false">
+                            <button role="menuitem" @onclick="ToggleStashAsync">@(element.IsStashed ? "Take out of the Stash" : "Move to the Stash")</button>
+                            @if (element.ImageMediaId is not null)
+                            {
+                                <button role="menuitem" @onclick="RemoveImageAsync">Remove picture</button>
+                            }
+                            <button role="menuitem" class="tf-menu-danger" @onclick="DeleteAsync">Delete…</button>
+                        </div>
+                    }
+                </div>
+            }
+            @if (OnClose.HasDelegate)
+            {
+                <button class="tf-tb-btn" title="Close" aria-label="Close" @onclick="OnClose">✕</button>
+            }
+        </header>
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        <div class="tf-element-body">
+            <div class="tf-element-top">
+                <div class="tf-element-picture">
+                    @if (element.ImageMediaId is { } image)
+                    {
+                        <img src="/media/@image" alt="Picture of @element.Name" data-testid="element-image" />
+                    }
+                    else
+                    {
+                        <span class="tf-element-placeholder" aria-hidden="true">@element.Type.Icon()</span>
+                    }
+                    @if (!ReadOnly)
+                    {
+                        <label class="tf-btn tf-btn-small tf-file-btn">
+                            @(uploading ? "Uploading…" : element.ImageMediaId is null ? "Add picture" : "Replace")
+                            <InputFile accept="image/png,image/jpeg,image/gif,image/webp" OnChange="UploadAsync" data-testid="element-upload" />
+                        </label>
+                    }
+                </div>
+                <div class="tf-element-summary">
+                    <label>
+                        @element.Type.TaglineLabel()
+                        <input class="tf-input" value="@input.Tagline" disabled="@ReadOnly" data-testid="element-tagline"
+                               @onchange="e => SaveAsync(i => i.Tagline = e.Value as string)" />
+                    </label>
+                </div>
+            </div>
+
+            <section class="tf-element-fields" aria-label="Profile">
+                @for (var i = 0; i < input.Fields.Count; i++)
+                {
+                    var index = i;
+                    var field = input.Fields[index];
+                    <div class="tf-element-field" @key="index">
+                        <input class="tf-input tf-field-name" value="@field.Name" aria-label="Field name" disabled="@ReadOnly"
+                               @onchange="e => SaveAsync(x => x.Fields[index].Name = e.Value as string ?? string.Empty)" />
+                        <textarea class="tf-input tf-field-value" rows="@Rows(field.Value)" aria-label="@field.Name" disabled="@ReadOnly" data-field="@field.Name"
+                                  @onchange="e => SaveAsync(x => x.Fields[index].Value = e.Value as string ?? string.Empty)">@field.Value</textarea>
+                        @if (!ReadOnly)
+                        {
+                            <button class="tf-icon-btn tf-note-action" title="Remove field" aria-label="Remove @field.Name" @onclick="() => SaveAsync(x => x.Fields.RemoveAt(index))">✕</button>
+                        }
+                    </div>
+                }
+                @if (!ReadOnly)
+                {
+                    <button class="tf-btn tf-btn-small" data-testid="element-add-field" @onclick="AddField">+ Field</button>
+                }
+            </section>
+
+            <section class="tf-reference-notes" aria-label="Notes">
+                <h3>Notes</h3>
+                <DocumentEditor @key="element.Id" NodeId="element.Id" Kind="EditorDocumentKind.StoryElement" ReadOnly="ReadOnly" IsActive="IsActive"
+                                Placeholder="Background, voice, history, anything else…"
+                                OnFocused="ed => OnFocused.InvokeAsync(ed)" OnSelectionChanged="s => OnSelectionChanged.InvokeAsync(s)"
+                                OnSaveStatusChanged="s => OnSaveStatusChanged.InvokeAsync(s)" />
+            </section>
+
+            <div class="tf-element-comments">
+                <CommentThread ProjectId="element.ProjectId" TargetType="ContentTarget.StoryElement" TargetId="element.Id" CanAnnotate="CanAnnotate" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ElementId { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool CanAnnotate { get; set; }
+
+    [Parameter]
+    public bool IsActive { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>The entry was deleted (or moved to the Stash) from here.</summary>
+    [Parameter]
+    public EventCallback OnRemoved { get; set; }
+
+    [Parameter]
+    public EventCallback<DocumentEditor> OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<EditorSelectionState> OnSelectionChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<SaveStatus> OnSaveStatusChanged { get; set; }
+
+    private StoryElementDetails? element;
+    private StoryElementInput? input;
+    private WorkspaceSession? session;
+    private Guid loaded;
+    private bool missing;
+    private bool menuOpen;
+    private bool uploading;
+    private bool saving;
+    private string? error;
+
+    private static int Rows(string value) => Math.Clamp(value.Length / 60 + value.Count(c => c == '\n') + 1, 1, 8);
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ElementId != loaded)
+        {
+            loaded = ElementId;
+            element = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            element = await Runner.RunAsync<StoryBibleService, StoryElementDetails>(s => s.GetAsync(ElementId));
+            input = StoryElementInput.From(element);
+            missing = false;
+        }
+        catch (NotFoundException)
+        {
+            missing = true;
+        }
+    }
+
+    private void AddField() => input!.Fields.Add(new StoryField { Name = "New field" });
+
+    /// <summary>Applies a field change to the latest profile (after any save still in progress) and saves it.</summary>
+    private Task SaveAsync(Action<StoryElementInput> change) => ChangeAsync(s =>
+    {
+        change(input!);
+        return s.UpdateAsync(ElementId, input!);
+    });
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        uploading = true;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(Storage.Value.MaxUploadBytes);
+            await ChangeAsync(s => s.SetImageAsync(ElementId, stream, e.File.Name));
+        }
+        catch (IOException)
+        {
+            error = $"The picture is larger than the {Storage.Value.MaxUploadBytes / (1024 * 1024)} MB limit.";
+        }
+        finally
+        {
+            uploading = false;
+        }
+    }
+
+    private Task RemoveImageAsync() => ChangeAsync(s => s.RemoveImageAsync(ElementId));
+
+    private async Task ToggleStashAsync()
+    {
+        var stash = !element!.IsStashed;
+        if (await ChangeAsync(s => s.SetStashedAsync(ElementId, stash)) && stash)
+        {
+            await OnRemoved.InvokeAsync();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (await JS.InvokeAsync<bool>("confirm", $"Delete “{element!.Name}” from the Story Bible?")
+            && await ChangeAsync(s => s.DeleteAsync(ElementId)))
+        {
+            await OnRemoved.InvokeAsync();
+        }
+    }
+
+    /// <summary>Changes run one at a time: leaving one field and then the next starts two saves of the same entry.</summary>
+    private async Task<bool> ChangeAsync(Func<StoryBibleService, Task> change)
+    {
+        await gate.WaitAsync();
+        saving = true;
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+            await LoadAsync();
+            session!.NotifyStoryBibleChanged();
+            return true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or ConcurrencyException)
+        {
+            error = ex.Message;
+            await LoadAsync();
+            return false;
+        }
+        finally
+        {
+            saving = false;
+            gate.Release();
+        }
+    }
+
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    // Names, fields and pictures can change in another window; the notes editor keeps its own content.
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.StoryBible && !saving)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

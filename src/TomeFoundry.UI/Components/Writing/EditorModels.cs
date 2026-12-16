@@ -79,9 +79,10 @@ public sealed class FindResult
     public int Index { get; set; }
 }
 
-/// <summary>What a <see cref="DocumentEditor"/> edits: a manuscript item's text, or a research item's notes.</summary>
+/// <summary>What a <see cref="DocumentEditor"/> edits: a manuscript item's text, a research item's notes, or a Story Bible entry's notes.</summary>
 public enum EditorDocumentKind
 {
     Manuscript,
     ResearchNote,
+    StoryElement,
 }

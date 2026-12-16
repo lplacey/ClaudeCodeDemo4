@@ -81,6 +81,10 @@
                                     OnSaveStatusChanged="s => OnSaveStatusChanged.InvokeAsync(s)" />
                 </div>
             </section>
+            <div class="tf-element-comments">
+                <TomeFoundry.UI.Components.Comments.CommentThread ProjectId="item.ProjectId" TargetType="TomeFoundry.Domain.ContentTarget.Research"
+                                                                  TargetId="item.Id" CanAnnotate="!ReadOnly" />
+            </div>
         </div>
     }
 </div>

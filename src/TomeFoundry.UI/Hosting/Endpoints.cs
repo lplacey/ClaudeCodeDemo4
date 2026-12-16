@@ -8,6 +8,7 @@ using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Manuscript;
 using TomeFoundry.Application.Media;
 using TomeFoundry.Application.Research;
+using TomeFoundry.Application.StoryBible;
 using TomeFoundry.Infrastructure.Persistence;
 using TomeFoundry.UI.Workspace;
 
@@ -75,6 +76,8 @@ public static class Endpoints
             LastChanceSaveAsync(request, body => manuscript.SaveContentAsync(nodeId, body, ct), ct));
         app.MapPost("/api/research/{researchId:guid}/content", (Guid researchId, HttpRequest request, ResearchService research, CancellationToken ct) =>
             LastChanceSaveAsync(request, body => research.SaveContentAsync(researchId, body, ct), ct));
+        app.MapPost("/api/story/{elementId:guid}/content", (Guid elementId, HttpRequest request, StoryBibleService storyBible, CancellationToken ct) =>
+            LastChanceSaveAsync(request, body => storyBible.SaveContentAsync(elementId, body, ct), ct));
 
         // PWA support so the cloud edition can be installed on iPhone/iPad (catalog 15.26).
         app.MapGet("/manifest.webmanifest", () => Results.Text(Manifest, "application/manifest+json"));

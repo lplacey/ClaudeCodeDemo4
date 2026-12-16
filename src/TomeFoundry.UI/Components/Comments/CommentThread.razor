@@ -1,0 +1,114 @@
+@implements IDisposable
+@using TomeFoundry.Application.Comments
+@using TomeFoundry.Domain
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* Comments on one item (catalog 15.25): a research item, a Story Bible entry or a manuscript document. *@
+<section class="tf-comment-thread" aria-label="Comments" data-testid="comment-thread">
+    <h3>Comments @(comments.Count > 0 ? $"({comments.Count(c => !c.IsResolved)})" : "")</h3>
+    @if (error is not null)
+    {
+        <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+    }
+    @foreach (var comment in comments)
+    {
+        <CommentCard @key="comment.Id" Comment="comment" CanAnnotate="CanAnnotate" OnChanged="ChangedAsync" />
+    }
+    @if (CanAnnotate)
+    {
+        <form class="tf-comment-new" @onsubmit="AddAsync" @onsubmit:preventDefault="true">
+            <textarea class="tf-input" rows="2" placeholder="Add a comment…" aria-label="New comment" @bind="draft" @bind:event="oninput"></textarea>
+            <button class="tf-btn tf-btn-small tf-btn-primary" type="submit" disabled="@string.IsNullOrWhiteSpace(draft)">Comment</button>
+        </form>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ProjectId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ContentTarget TargetType { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid TargetId { get; set; }
+
+    [Parameter]
+    public bool CanAnnotate { get; set; }
+
+    private IReadOnlyList<CommentSummary> comments = [];
+    private WorkspaceSession? session;
+    private string draft = "";
+    private string? error;
+    private Guid loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TargetId != loaded)
+        {
+            loaded = TargetId;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            comments = await Runner.RunAsync<CommentService, IReadOnlyList<CommentSummary>>(s => s.ListAsync(ProjectId, TargetType, TargetId));
+        }
+        catch (NotFoundException)
+        {
+            comments = [];
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        try
+        {
+            await Runner.RunAsync<CommentService, Guid>(s => s.AddAsync(ProjectId, TargetType, TargetId, draft));
+            draft = "";
+            error = null;
+            await ChangedAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ChangedAsync()
+    {
+        await LoadAsync();
+        session!.NotifyCommentsChanged();
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Comments)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

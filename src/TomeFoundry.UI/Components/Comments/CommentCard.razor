@@ -1,0 +1,120 @@
+@using TomeFoundry.Application.Comments
+@inject ServiceRunner Runner
+
+@* One comment with its actions: resolve or reopen, edit (the author), delete (the author or an editor). *@
+<article class="tf-comment-card @(Comment.IsResolved ? "is-resolved" : "") @(IsActive ? "is-active" : "")" data-comment-id="@Comment.Id" data-testid="comment-card">
+    <header>
+        <strong>@Comment.AuthorName</strong>
+        <span class="tf-muted" title="@Comment.CreatedUtc.ToLocalTime().ToString("f")">@Ago(Comment.CreatedUtc)</span>
+        @if (ShowTarget)
+        {
+            <span class="tf-comment-target" title="@Comment.TargetTitle">· @Comment.TargetTitle</span>
+        }
+    </header>
+    @if (Comment.Quote is { } quote)
+    {
+        <blockquote class="tf-comment-quote" @onclick="() => OnSelect.InvokeAsync(Comment)">@quote</blockquote>
+    }
+    @if (editing)
+    {
+        <textarea class="tf-input" rows="3" aria-label="Edit comment" @bind="text" @bind:event="oninput"></textarea>
+        <div class="tf-comment-actions">
+            <button class="tf-btn tf-btn-small tf-btn-primary" @onclick="SaveAsync">Save</button>
+            <button class="tf-btn tf-btn-small" @onclick="() => editing = false">Cancel</button>
+        </div>
+    }
+    else
+    {
+        <p class="tf-comment-body" @onclick="() => OnSelect.InvokeAsync(Comment)">@Comment.Body</p>
+    }
+    @if (error is not null)
+    {
+        <div class="tf-alert tf-alert-error" role="alert">@error</div>
+    }
+    @if (CanAnnotate && !editing)
+    {
+        <div class="tf-comment-actions">
+            <button class="tf-btn tf-btn-small" data-testid="comment-resolve" @onclick="ResolveAsync">@(Comment.IsResolved ? "Reopen" : "✓ Resolve")</button>
+            @if (Comment.IsMine)
+            {
+                <button class="tf-btn tf-btn-small" @onclick="StartEdit">Edit</button>
+            }
+            @if (Comment.CanDelete)
+            {
+                <button class="tf-btn tf-btn-small tf-btn-danger-outline" data-testid="comment-delete" @onclick="DeleteAsync">Delete</button>
+            }
+        </div>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public CommentSummary Comment { get; set; } = default!;
+
+    [Parameter]
+    public bool CanAnnotate { get; set; }
+
+    [Parameter]
+    public bool IsActive { get; set; }
+
+    /// <summary>Shows what the comment is on (for lists that cover more than one item).</summary>
+    [Parameter]
+    public bool ShowTarget { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<CommentSummary> OnSelect { get; set; }
+
+    /// <summary>Called before a comment on a passage is deleted, so the passage's mark can be removed.</summary>
+    [Parameter]
+    public EventCallback<CommentSummary> OnDeleting { get; set; }
+
+    private bool editing;
+    private string text = "";
+    private string? error;
+
+    private void StartEdit()
+    {
+        text = Comment.Body;
+        editing = true;
+    }
+
+    private Task SaveAsync() => RunAsync(async s =>
+    {
+        await s.EditAsync(Comment.Id, text);
+        editing = false;
+    });
+
+    private Task ResolveAsync() => RunAsync(s => s.SetResolvedAsync(Comment.Id, !Comment.IsResolved));
+
+    private async Task DeleteAsync()
+    {
+        await OnDeleting.InvokeAsync(Comment);
+        await RunAsync(s => s.DeleteAsync(Comment.Id));
+    }
+
+    private async Task RunAsync(Func<CommentService, Task> work)
+    {
+        try
+        {
+            await Runner.RunAsync(work);
+            error = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    internal static string Ago(DateTimeOffset when)
+    {
+        var span = DateTimeOffset.UtcNow - when;
+        return span.TotalMinutes < 1 ? "just now"
+            : span.TotalHours < 1 ? $"{(int)span.TotalMinutes} min ago"
+            : span.TotalDays < 1 ? $"{(int)span.TotalHours} h ago"
+            : when.ToLocalTime().ToString("d MMM yyyy");
+    }
+}

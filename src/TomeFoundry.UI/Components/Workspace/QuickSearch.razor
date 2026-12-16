@@ -1,0 +1,172 @@
+@implements IDisposable
+@using TomeFoundry.Application.Search
+@using TomeFoundry.Application.StoryBible
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+@* Quick search (catalog 15.10, 1.14): projects, manuscript text, research and the Story Bible. Ctrl+K anywhere. *@
+<div class="tf-dialog-backdrop tf-quick-backdrop" @onclick="OnClose">
+    <div class="tf-dialog tf-quick" role="dialog" aria-modal="true" aria-label="Quick search" @onclick:stopPropagation="true" data-testid="quick-search">
+        <div class="tf-quick-input">
+            <span aria-hidden="true">🔍</span>
+            <input class="tf-input" type="search" placeholder="Search chapters, scenes, research, characters…" aria-label="Search" autofocus
+                   data-testid="quick-search-input" @ref="input" @bind="query" @bind:event="oninput" @bind:after="QueryChangedAsync" @onkeydown="OnKeyAsync" />
+        </div>
+        @if (projectId is not null)
+        {
+            <label class="tf-check tf-quick-scope">
+                <input type="checkbox" @bind="thisProject" @bind:after="SearchAsync" /> Only “@projectTitle”
+            </label>
+        }
+        <ul class="tf-quick-results" role="listbox" aria-label="Results" data-testid="quick-search-results">
+            @for (var i = 0; i < results.Count; i++)
+            {
+                var index = i;
+                var result = results[index];
+                <li role="option" aria-selected="@(index == selected)" class="@(index == selected ? "is-selected" : "")" @key="result.Id"
+                    @onclick="() => OpenAsync(result)" @onmouseenter="() => selected = index">
+                    <span class="tf-quick-icon" aria-hidden="true">@Icon(result)</span>
+                    <span class="tf-quick-text">
+                        <span class="tf-quick-title">@result.Title</span>
+                        <span class="tf-quick-where">@result.Location@(thisProject || result.Kind == SearchKinds.Project ? "" : $" · {result.ProjectTitle}")</span>
+                        @if (result.Snippet.Length > 0)
+                        {
+                            <span class="tf-quick-snippet">@result.Snippet</span>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+        @if (searched && results.Count == 0)
+        {
+            <p class="tf-muted tf-quick-empty">Nothing matches “@query”.</p>
+        }
+        <p class="tf-muted tf-quick-help">↑ ↓ to choose · Enter to open · Esc to close</p>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private ElementReference input;
+    private WorkspaceSession? session;
+    private Guid? projectId;
+    private string? projectTitle;
+    private bool thisProject;
+    private string query = "";
+    private IReadOnlyList<SearchResult> results = [];
+    private int selected;
+    private bool searched;
+    private CancellationTokenSource? delay;
+
+    private static string Icon(SearchResult result) => result switch
+    {
+        { NodeType: { } node } => NodeIcons.For(node),
+        { ResearchKind: { } kind } => ResearchDisplay.Icon(kind),
+        { ElementType: { } type } => type.Icon(),
+        _ => "📘",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        projectId = session.Context.ProjectId;
+        projectTitle = session.Context.ProjectTitle;
+        thisProject = projectId is not null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await input.FocusAsync();
+        }
+    }
+
+    private async Task QueryChangedAsync()
+    {
+        delay?.Cancel();
+        delay = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(200, delay.Token);
+            await SearchAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // A newer keystroke replaced this search.
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            results = [];
+            searched = false;
+            return;
+        }
+
+        try
+        {
+            results = await Runner.RunAsync<SearchService, IReadOnlyList<SearchResult>>(s => s.SearchAsync(query, thisProject ? projectId : null));
+        }
+        catch (NotFoundException)
+        {
+            thisProject = false;
+            results = await Runner.RunAsync<SearchService, IReadOnlyList<SearchResult>>(s => s.SearchAsync(query));
+        }
+
+        selected = 0;
+        searched = true;
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                selected = Math.Min(results.Count - 1, selected + 1);
+                break;
+            case "ArrowUp":
+                selected = Math.Max(0, selected - 1);
+                break;
+            case "Enter" when results.Count > 0:
+                await OpenAsync(results[Math.Clamp(selected, 0, results.Count - 1)]);
+                break;
+            case "Escape":
+                await OnClose.InvokeAsync();
+                break;
+        }
+    }
+
+    /// <summary>Opens the result: a document in the editor, or research and Story Bible entries beside it.</summary>
+    private async Task OpenAsync(SearchResult result)
+    {
+        await OnClose.InvokeAsync();
+        switch (result.Kind)
+        {
+            case SearchKinds.Manuscript when !result.IsStashed:
+                Navigation.NavigateTo($"/projects/{result.ProjectId}/write?doc={result.Id}");
+                break;
+            case SearchKinds.Research:
+                session!.Update(l => l.EditorState(result.ProjectId).ShowReference(result.Id, ReferenceKind.Research));
+                Navigation.NavigateTo($"/projects/{result.ProjectId}/write");
+                break;
+            case SearchKinds.StoryElement:
+                session!.Update(l => l.EditorState(result.ProjectId).ShowReference(result.Id, ReferenceKind.StoryElement));
+                Navigation.NavigateTo($"/projects/{result.ProjectId}/write");
+                break;
+            default:
+                // Projects, and stashed manuscript items (which open from the Stash panel).
+                Navigation.NavigateTo($"/projects/{result.ProjectId}/write");
+                break;
+        }
+    }
+
+    public void Dispose() => delay?.Cancel();
+}

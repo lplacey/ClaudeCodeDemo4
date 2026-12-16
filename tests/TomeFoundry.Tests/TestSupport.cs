@@ -66,7 +66,7 @@ public sealed class LocalDbFixture : IAsyncLifetime
     }
 
     /// <summary>Builds the real application and infrastructure services against this database and temp storage.</summary>
-    public ServiceProvider CreateServices(TestCurrentUser user, string storageRoot)
+    public ServiceProvider CreateServices(TestCurrentUser user, string storageRoot, TimeProvider? clock = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -75,14 +75,103 @@ public sealed class LocalDbFixture : IAsyncLifetime
                 ["Storage:MediaRoot"] = System.IO.Path.Combine(storageRoot, "media"),
                 ["Storage:IndexRoot"] = System.IO.Path.Combine(storageRoot, "index"),
                 ["Storage:MaxUploadBytes"] = "1024",
+                ["Backup:SettingsPath"] = System.IO.Path.Combine(storageRoot, "backup.json"),
+                ["Backup:DefaultFolder"] = System.IO.Path.Combine(storageRoot, "backups"),
             })
             .Build();
 
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddApplication();
         services.AddInfrastructure(configuration);
         services.AddSingleton<ICurrentUser>(user);
+        if (clock is not null)
+        {
+            services.AddSingleton(clock);
+        }
+
         return services.BuildServiceProvider();
     }
+}
+
+/// <summary>A clock the test moves by hand. Local time is UTC so calendar days are predictable.</summary>
+public sealed class TestClock(DateTimeOffset start) : TimeProvider
+{
+    public DateTimeOffset UtcNow { get; set; } = start;
+
+    public override DateTimeOffset GetUtcNow() => UtcNow;
+
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+    public void Advance(TimeSpan by) => UtcNow += by;
+}
+
+/// <summary>
+/// Shared plumbing for service tests: each call runs in its own DI scope (like a Blazor component through
+/// ServiceRunner), optionally as another user.
+/// </summary>
+public abstract class ServiceTestBase : IDisposable
+{
+    protected readonly TestCurrentUser User = new();
+    protected readonly TempFolder Storage = new();
+    protected readonly ServiceProvider Services;
+
+    protected ServiceTestBase(LocalDbFixture database, TimeProvider? clock = null) =>
+        Services = database.CreateServices(User, Storage.Path, clock);
+
+    public void Dispose()
+    {
+        Services.Dispose();
+        Storage.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    protected async Task<T> Run<TService, T>(Func<TService, Task<T>> work, Guid? asUser = null) where TService : notnull
+    {
+        var previous = User.UserId;
+        User.UserId = asUser ?? previous;
+        try
+        {
+            using var scope = Services.CreateScope();
+            return await work(scope.ServiceProvider.GetRequiredService<TService>());
+        }
+        finally
+        {
+            User.UserId = previous;
+        }
+    }
+
+    protected Task Run<TService>(Func<TService, Task> work, Guid? asUser = null) where TService : notnull =>
+        Run<TService, int>(async s => { await work(s); return 0; }, asUser);
+
+    protected Task<Guid> NewProjectAsync(string title = "Novel") =>
+        Run<TomeFoundry.Application.Projects.ProjectService, Guid>(s => s.CreateAsync(new TomeFoundry.Application.Projects.ProjectInput { Title = title }));
+
+    protected Task<TomeFoundry.Application.Manuscript.ManuscriptTree> TreeAsync(Guid projectId) =>
+        Run<TomeFoundry.Application.Manuscript.ManuscriptService, TomeFoundry.Application.Manuscript.ManuscriptTree>(s => s.GetTreeAsync(projectId));
+
+    /// <summary>Shares the project and adds another user with the given role; returns that user's id.</summary>
+    protected async Task<Guid> AddMemberAsync(Guid projectId, TomeFoundry.Domain.Projects.ProjectRole role)
+    {
+        var member = Guid.NewGuid();
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TomeFoundryDbContext>();
+        db.ProjectMembers.Add(new TomeFoundry.Domain.Projects.ProjectMember { ProjectId = projectId, UserId = member, Role = role });
+        (await db.Projects.SingleAsync(p => p.Id == projectId)).Visibility = TomeFoundry.Domain.Projects.ProjectVisibility.Shared;
+        await db.SaveChangesAsync();
+        return member;
+    }
+
+    protected async Task<T> DbAsync<T>(Func<TomeFoundryDbContext, Task<T>> work)
+    {
+        using var scope = Services.CreateScope();
+        return await work(scope.ServiceProvider.GetRequiredService<TomeFoundryDbContext>());
+    }
+
+    protected static string Doc(string text) =>
+        $$"""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"{{text}}"}]}]}""";
+
+    protected static TomeFoundry.Application.Manuscript.ContentUpdate Content(string text) => new(Doc(text), text);
 }

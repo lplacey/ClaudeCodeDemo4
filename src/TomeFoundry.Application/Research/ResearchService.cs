@@ -5,6 +5,7 @@ using TomeFoundry.Application.Formats;
 using TomeFoundry.Application.Import;
 using TomeFoundry.Application.Manuscript;
 using TomeFoundry.Application.Media;
+using TomeFoundry.Application.Search;
 using TomeFoundry.Domain.Research;
 
 namespace TomeFoundry.Application.Research;
@@ -13,7 +14,7 @@ namespace TomeFoundry.Application.Research;
 /// The research library (catalog section 7) and chapter/scene notes (3.16, 3.17): notes, images, PDFs, links and files,
 /// each optionally linked to manuscript items. Every call is authorized against the owning project.
 /// </summary>
-public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authorizer, MediaService media)
+public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authorizer, MediaService media, ISearchIndex searchIndex)
 {
     public const int MaxUrlLength = 2000;
     private const int PreviewLength = 160;
@@ -27,7 +28,7 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
         var links = await LiveLinks(projectId).Select(l => new { l.ResearchItemId, l.NodeId }).ToListAsync(cancellationToken);
         var linksByItem = links.GroupBy(l => l.ResearchItemId).ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)g.Select(l => l.NodeId).Distinct().ToList());
 
-        var query = db.ResearchItems.AsNoTracking().Where(r => r.ProjectId == projectId);
+        var query = db.ResearchItems.AsNoTracking().Where(r => r.ProjectId == projectId && !r.IsStashed);
         if (nodeId is { } node)
         {
             var linked = links.Where(l => l.NodeId == node).Select(l => l.ResearchItemId).ToList();
@@ -131,8 +132,9 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
             throw new AppValidationException("A title is required.");
         }
 
-        item.Title = CleanTitle(title, item.Title);
-        await db.SaveChangesAsync(cancellationToken);
+        var clean = CleanTitle(title, item.Title);
+        await ConcurrencyRetry.SaveAsync(db, item, r => r.Title = clean, cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForResearch(item));
     }
 
     public async Task SetUrlAsync(Guid id, string url, CancellationToken cancellationToken = default)
@@ -145,6 +147,7 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
 
         item.Url = NormalizeUrl(url).ToString();
         await db.SaveChangesAsync(cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForResearch(item));
     }
 
     /// <summary>Autosave target for the item's notes.</summary>
@@ -152,10 +155,13 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
     {
         var item = await LoadAsync(id, ProjectPermission.Edit, tracked: true, cancellationToken);
         ManuscriptService.ValidateDocument(update);
-        item.ContentJson = update.ContentJson;
-        item.PlainText = update.PlainText ?? "";
-        item.UpdatedUtc = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
+        await ConcurrencyRetry.SaveAsync(db, item, r =>
+        {
+            r.ContentJson = update.ContentJson;
+            r.PlainText = update.PlainText ?? "";
+            r.UpdatedUtc = DateTimeOffset.UtcNow;
+        }, cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForResearch(item));
         return item.UpdatedUtc;
     }
 
@@ -193,6 +199,7 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        searchIndex.Delete(id);
         if (item.MediaId is { } mediaId)
         {
             await media.DeleteAsync(mediaId, cancellationToken);
@@ -252,7 +259,43 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        searchIndex.UpsertMany(db.ResearchItems.Local.Where(r => r.ProjectId == projectId).Select(SearchDocuments.ForResearch).ToList());
         return count;
+    }
+
+    // ---------------------------------------------------------------- stash (catalog 7.19, 7.20)
+
+    /// <summary>Ideas and snippets in the Stash, newest first.</summary>
+    public async Task<IReadOnlyList<ResearchSummary>> ListStashedAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.View, cancellationToken);
+        var rows = await db.ResearchItems.AsNoTracking().Where(r => r.ProjectId == projectId && r.IsStashed)
+            .OrderByDescending(r => r.UpdatedUtc)
+            .Select(r => new
+            {
+                r.Id, r.Kind, r.Title, r.Url, r.MediaId, r.UpdatedUtc,
+                HasNotes = r.PlainText != "",
+                Preview = r.PlainText.Length > PreviewLength ? r.PlainText.Substring(0, PreviewLength) : r.PlainText,
+            })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => new ResearchSummary(r.Id, projectId, r.Kind, r.Title, r.Url, r.MediaId, null, 0, r.HasNotes,
+            r.Preview.ReplaceLineEndings(" ").Trim(), [], r.UpdatedUtc)).ToList();
+    }
+
+    /// <summary>A new idea or snippet: a note that starts in the Stash.</summary>
+    public async Task<Guid> CreateIdeaAsync(Guid projectId, string? title = null, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.Edit, cancellationToken);
+        var item = new ResearchItem { ProjectId = projectId, Kind = ResearchKind.Note, Title = CleanTitle(title, "New idea"), IsStashed = true };
+        return await AddAsync(item, null, cancellationToken);
+    }
+
+    /// <summary>Moves an item between the research library and the Stash.</summary>
+    public async Task SetStashedAsync(Guid id, bool stashed, CancellationToken cancellationToken = default)
+    {
+        var item = await LoadAsync(id, ProjectPermission.Edit, tracked: true, cancellationToken);
+        item.IsStashed = stashed;
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     // ---------------------------------------------------------------- internals
@@ -302,6 +345,7 @@ public sealed class ResearchService(IAppDbContext db, IProjectAuthorizer authori
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        searchIndex.Upsert(SearchDocuments.ForResearch(item));
         return item.Id;
     }
 

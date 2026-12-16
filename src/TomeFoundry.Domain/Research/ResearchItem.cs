@@ -22,6 +22,9 @@ public class ResearchItem : EntityBase
     public string ContentJson { get; set; } = "";
 
     public string PlainText { get; set; } = "";
+
+    /// <summary>An idea or snippet kept in the Stash (catalog 7.19, 7.20) rather than in the research library.</summary>
+    public bool IsStashed { get; set; }
 }
 
 public enum ResearchKind

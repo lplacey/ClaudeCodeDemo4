@@ -17,6 +17,25 @@ public enum SidebarMode
 
 public sealed record WindowBounds(int X, int Y, int Width, int Height);
 
+/// <summary>The manuscript views (catalog 3.21); the tree itself is the Chapters panel.</summary>
+public enum ManuscriptView
+{
+    Document,
+
+    /// <summary>A hierarchical outline with titles, statuses and summaries (catalog 4.1).</summary>
+    Outline,
+
+    /// <summary>Chapters and scenes as index cards (catalog 4.3).</summary>
+    Corkboard,
+}
+
+/// <summary>What the second pane shows beside the manuscript.</summary>
+public enum ReferenceKind
+{
+    Research,
+    StoryElement,
+}
+
 public enum WritingMode
 {
     /// <summary>Hides the top bar and tabs and turns both sidebars into slide-outs (catalog 2.4, 15.16).</summary>
@@ -79,6 +98,29 @@ public sealed class ProjectEditorState
     /// A research item shown in the second pane instead of a document (side-by-side reference, catalog 2.20, 7.18).
     /// </summary>
     public Guid? Reference { get; set; }
+
+    /// <summary>What <see cref="Reference"/> is: a research item or a Story Bible entry.</summary>
+    public ReferenceKind ReferenceKind { get; set; }
+
+    /// <summary>How the main pane shows the manuscript (catalog 3.21): the document, an outline or a corkboard.</summary>
+    public ManuscriptView View { get; set; }
+
+    /// <summary>The item whose children the corkboard shows; null for the manuscript as a whole.</summary>
+    public Guid? CorkboardRoot { get; set; }
+
+    public bool SetView(ManuscriptView view)
+    {
+        var before = Fingerprint();
+        View = view;
+        return before != Fingerprint();
+    }
+
+    public bool SetCorkboardRoot(Guid? nodeId)
+    {
+        var before = Fingerprint();
+        CorkboardRoot = nodeId;
+        return before != Fingerprint();
+    }
 
     /// <summary>Opens a document as a tab and makes it the active (or the split pane's) document.</summary>
     public bool OpenDocument(Guid nodeId, bool inSecondary = false)
@@ -144,12 +186,13 @@ public sealed class ProjectEditorState
         return before != Fingerprint();
     }
 
-    /// <summary>Shows a research item beside the main document, turning split screen on.</summary>
-    public bool ShowReference(Guid researchId)
+    /// <summary>Shows a research item or Story Bible entry beside the main document, turning split screen on.</summary>
+    public bool ShowReference(Guid id, ReferenceKind kind = ReferenceKind.Research)
     {
         var before = Fingerprint();
         Split = true;
-        Reference = researchId;
+        Reference = id;
+        ReferenceKind = kind;
         Secondary = null;
         Normalize();
         return before != Fingerprint();
@@ -189,6 +232,11 @@ public sealed class ProjectEditorState
             Continuous = null;
         }
 
+        if (CorkboardRoot is { } root && !existing.Contains(root))
+        {
+            CorkboardRoot = null;
+        }
+
         Normalize();
         return before != Fingerprint();
     }
@@ -223,7 +271,7 @@ public sealed class ProjectEditorState
         }
     }
 
-    private string Fingerprint() => $"{string.Join(',', Open)}|{Active}|{Split}|{Secondary}|{Continuous}|{Reference}";
+    private string Fingerprint() => $"{string.Join(',', Open)}|{Active}|{Split}|{Secondary}|{Continuous}|{Reference}|{ReferenceKind}|{View}|{CorkboardRoot}";
 }
 
 public sealed class PanelPlacement

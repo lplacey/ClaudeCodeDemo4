@@ -61,6 +61,74 @@ const CharacterStyle = Mark.create({
     },
 });
 
+// ---------------------------------------------------------------- comments (catalog 2.18, 10.5, 15.25)
+
+// A commented passage carries a comment mark with the comment's id. The marks themselves are invisible: only comments
+// the server reports as open are highlighted (setComments), so resolved or deleted comments leave no trace in the text.
+const commentKey = new PluginKey('tfComments');
+
+const CommentMark = Mark.create({
+    name: 'comment',
+    inclusive: false,
+    excludes: '', // passages can carry several comments
+    addAttributes() {
+        return { commentId: { default: null, parseHTML: el => el.getAttribute('data-comment'), renderHTML: a => (a.commentId ? { 'data-comment': a.commentId } : {}) } };
+    },
+    parseHTML() { return [{ tag: 'span[data-comment]' }]; },
+    renderHTML({ HTMLAttributes }) { return ['span', mergeAttributes(HTMLAttributes), 0]; },
+    addProseMirrorPlugins() {
+        return [new Plugin({
+            key: commentKey,
+            state: {
+                init: () => ({ open: new Set(), active: null }),
+                apply(tr, value) {
+                    const meta = tr.getMeta(commentKey);
+                    return meta ? { ...value, ...meta } : value;
+                },
+            },
+            props: {
+                decorations(state) {
+                    const { open, active } = commentKey.getState(state);
+                    if (!open.size) return DecorationSet.empty;
+                    const decorations = [];
+                    state.doc.descendants((node, pos) => {
+                        if (!node.isText) return;
+                        for (const mark of node.marks) {
+                            if (mark.type.name === 'comment' && open.has(mark.attrs.commentId)) {
+                                decorations.push(Decoration.inline(pos, pos + node.nodeSize, {
+                                    class: mark.attrs.commentId === active ? 'tf-comment is-active' : 'tf-comment',
+                                }));
+                            }
+                        }
+                    });
+                    return DecorationSet.create(state.doc, decorations);
+                },
+            },
+        })];
+    },
+});
+
+/** The open comment at a document position, if any. */
+function commentAt(state, pos) {
+    const { open } = commentKey.getState(state);
+    const $pos = state.doc.resolve(pos);
+    const marks = [...($pos.nodeAfter?.marks || []), ...($pos.nodeBefore?.marks || [])];
+    return marks.find(m => m.type.name === 'comment' && open.has(m.attrs.commentId))?.attrs.commentId || null;
+}
+
+/** Every range marked with the comment. */
+function commentRanges(doc, commentId) {
+    const ranges = [];
+    doc.descendants((node, pos) => {
+        if (node.isText && node.marks.some(m => m.type.name === 'comment' && m.attrs.commentId === commentId)) {
+            const last = ranges[ranges.length - 1];
+            if (last && last.to === pos) last.to = pos + node.nodeSize;
+            else ranges.push({ from: pos, to: pos + node.nodeSize });
+        }
+    });
+    return ranges;
+}
+
 // ---------------------------------------------------------------- find and replace
 
 const searchKey = new PluginKey('tfSearch');
@@ -242,10 +310,18 @@ export function createEditor(element, dotnetRef, options = {}) {
             FontSize,
             ParagraphStyle,
             CharacterStyle,
+            CommentMark,
             Search,
             Placeholder.configure({ placeholder: options.placeholder || 'Start writing…' }),
         ],
-        editorProps: { attributes: { class: 'tf-prose', spellcheck: 'true' } },
+        editorProps: {
+            attributes: { class: 'tf-prose', spellcheck: 'true' },
+            handleClick: (view, pos) => {
+                const commentId = commentAt(view.state, pos);
+                if (commentId) dotnetRef.invokeMethodAsync('OnCommentClicked', commentId).catch(() => {});
+                return false;
+            },
+        },
         onUpdate: ({ transaction }) => {
             if (transaction.docChanged) scheduleSave(inst);
         },
@@ -362,8 +438,51 @@ export function run(id, command, arg) {
         case 'clearFormatting': return chain.unsetAllMarks().setParagraph().setParagraphStyle(null).run();
         case 'undo': return chain.undo().run();
         case 'redo': return chain.redo().run();
+        case 'addComment': return !inst.editor.state.selection.empty && chain.setMark('comment', { commentId: arg }).run();
+        case 'removeComment': return removeComment(inst, arg);
         default: return false;
     }
+}
+
+// ---- comments
+
+/** The selected text (for quoting in a new comment), or '' when nothing is selected. */
+export function selectedText(id) {
+    const inst = instances.get(id);
+    if (!inst) return '';
+    const { from, to, empty } = inst.editor.state.selection;
+    return empty ? '' : inst.editor.state.doc.textBetween(from, to, ' ').slice(0, 1000);
+}
+
+/** Highlights the open comments (ids) and, optionally, the active one. */
+export function setComments(id, openIds, activeId) {
+    const inst = instances.get(id);
+    if (!inst || inst.editor.isDestroyed) return;
+    inst.editor.view.dispatch(inst.editor.state.tr.setMeta(commentKey, { open: new Set(openIds || []), active: activeId || null }));
+}
+
+/** Selects and scrolls to a comment's passage. Returns false when the passage isn't in this document. */
+export function focusComment(id, commentId) {
+    const inst = instances.get(id);
+    if (!inst) return false;
+    const range = commentRanges(inst.editor.state.doc, commentId)[0];
+    inst.editor.view.dispatch(inst.editor.state.tr.setMeta(commentKey, { active: commentId }));
+    if (!range) return false;
+    inst.editor.chain().focus().setTextSelection(range).scrollIntoView().run();
+    return true;
+}
+
+function removeComment(inst, commentId) {
+    const { state } = inst.editor;
+    const type = state.schema.marks.comment;
+    const ranges = commentRanges(state.doc, commentId);
+    if (!ranges.length) return false;
+    const tr = state.tr;
+    for (const range of ranges) {
+        tr.removeMark(range.from, range.to, type.create({ commentId }));
+    }
+    inst.editor.view.dispatch(tr);
+    return true;
 }
 
 // ---- find / replace

@@ -6,6 +6,7 @@ using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Export;
 using TomeFoundry.Application.Import;
 using TomeFoundry.Application.Search;
+using TomeFoundry.Infrastructure.Backup;
 using TomeFoundry.Infrastructure.Files;
 using TomeFoundry.Infrastructure.Formats;
 using TomeFoundry.Infrastructure.Identity;
@@ -25,6 +26,7 @@ public static class DependencyInjection
         }
 
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.Section));
+        services.Configure<BackupOptions>(configuration.GetSection(BackupOptions.Section));
 
         services.AddDbContext<TomeFoundryDbContext>(options => options.UseSqlServer(connectionString, sql =>
         {
@@ -37,6 +39,9 @@ public static class DependencyInjection
         services.AddSingleton<IFileStore, LocalFileStore>();
         services.AddSingleton<LuceneSearchIndex>();
         services.AddSingleton<ISearchIndex>(sp => sp.GetRequiredService<LuceneSearchIndex>());
+
+        // Desktop backups (Phase 1.5). The host adds BackupScheduler in the desktop edition only.
+        services.AddScoped<BackupService>();
 
         // Import and export formats (Phase 1.2). Order here is the order shown in the import dialog.
         services.AddSingleton<IManuscriptImporter, WordImporter>();

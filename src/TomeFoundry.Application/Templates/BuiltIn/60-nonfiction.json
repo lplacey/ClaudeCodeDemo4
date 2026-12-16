@@ -1,0 +1,43 @@
+{
+  "name": "Nonfiction book",
+  "description": "A guided structure for a practical or narrative nonfiction book: promise, chapters that each make one point, and a call to action.",
+  "category": "Guided",
+  "frontMatter": [
+    { "type": "Page", "title": "Title Page" },
+    { "type": "Page", "title": "Copyright" },
+    { "type": "Page", "title": "Dedication" }
+  ],
+  "body": [
+    { "type": "Chapter", "title": "Introduction", "summary": "Who is this book for, what problem does it solve, and why are you the one to write it? Make a clear promise.", "children": [
+      { "type": "Scene", "title": "The hook", "summary": "Open with a story, a surprising fact or the reader's pain point." },
+      { "type": "Scene", "title": "The promise", "summary": "What the reader will know or be able to do by the end." },
+      { "type": "Scene", "title": "How to use this book", "summary": "A short map of the chapters." }
+    ] },
+    { "type": "Chapter", "title": "Chapter 1: The problem", "summary": "Define the problem in the reader's terms. Why the usual answers fall short.", "children": [
+      { "type": "Scene", "title": "Key point", "summary": "One idea per chapter. State it plainly." },
+      { "type": "Scene", "title": "Evidence and examples", "summary": "Stories, research, data and case studies that support the point." },
+      { "type": "Scene", "title": "Takeaway", "summary": "Summarize, and give the reader something to do or think about." }
+    ] },
+    { "type": "Chapter", "title": "Chapter 2: The approach", "summary": "Introduce your method, framework or argument.", "children": [
+      { "type": "Scene", "title": "Key point" },
+      { "type": "Scene", "title": "Evidence and examples" },
+      { "type": "Scene", "title": "Takeaway" }
+    ] },
+    { "type": "Chapter", "title": "Chapter 3: Putting it into practice", "summary": "Step by step, with the obstacles readers will meet and how to get past them.", "children": [
+      { "type": "Scene", "title": "Key point" },
+      { "type": "Scene", "title": "Evidence and examples" },
+      { "type": "Scene", "title": "Takeaway" }
+    ] },
+    { "type": "Chapter", "title": "Conclusion", "summary": "Bring the threads together, restate the promise as kept, and end with a call to action.", "children": [
+      { "type": "Scene", "title": "Summary" },
+      { "type": "Scene", "title": "Call to action" }
+    ] }
+  ],
+  "backMatter": [
+    { "type": "Page", "title": "Acknowledgments" },
+    { "type": "Page", "title": "Notes" },
+    { "type": "Page", "title": "Bibliography" },
+    { "type": "Page", "title": "About the Author" }
+  ],
+  "storyElements": []
+}

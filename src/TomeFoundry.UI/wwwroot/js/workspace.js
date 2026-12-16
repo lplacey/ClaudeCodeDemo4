@@ -28,6 +28,7 @@ export function initWorkspace(dotnetRef) {
     }
 
     document.addEventListener('click', onPopoutClick);
+    document.addEventListener('keydown', onQuickSearchKey);
     resizeCleanup = initResizers();
     pollTimer = setInterval(pollClosedWindows, 1000);
 }
@@ -36,6 +37,7 @@ export function disposeWorkspace() {
     sortables.forEach(s => s.destroy());
     sortables = [];
     document.removeEventListener('click', onPopoutClick);
+    document.removeEventListener('keydown', onQuickSearchKey);
     if (resizeCleanup) { resizeCleanup(); resizeCleanup = null; }
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     dotnet = null;
@@ -58,6 +60,14 @@ export function restoreDetached(panels) {
         windows.set(id, win);
     }
     return blocked;
+}
+
+// Ctrl+K (⌘K) opens quick search from anywhere in the main window (catalog 15.10).
+function onQuickSearchKey(e) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        dotnet?.invokeMethodAsync('OnQuickSearch').catch(() => {});
+    }
 }
 
 // ---- manuscript tree drag and drop (Chapters panel) ----
@@ -95,20 +105,46 @@ export function bindTree(root, dotnetRef) {
                 const { parent, previous } = treeOrigin;
                 parent.insertBefore(evt.item, previous ? previous.nextSibling : parent.firstChild);
                 treeOrigin = null;
+                // Dropped on the Stash panel, which reports it itself (bindStashDrop).
+                if (evt.to.dataset.stashDrop !== undefined) return;
                 root.__tfTreeRef?.invokeMethodAsync('OnNodeMoved', nodeId, parentId, evt.newIndex);
             },
         });
     }
 }
 
-/** Makes a flat list sortable (Scenes panel); reports moves as (itemId, newIndex). */
+/**
+ * Lets items from the Chapters tree be dropped on the Stash panel (catalog 3.11). The tree puts the dragged element
+ * back where it was; this reports the item's id so the panel can stash it.
+ */
+export function bindStashDrop(zone, dotnetRef) {
+    if (!(zone instanceof HTMLElement)) return; // not rendered (yet)
+    zone.__tfStashRef = dotnetRef;
+    if (zone.__tfSortable) return;
+    zone.__tfSortable = Sortable.create(zone, {
+        // Only the Chapters tree's lists, not every sortable list (corkboard cards, Scenes) that happens to pass over.
+        group: { name: 'tf-stash', pull: false, put: ['tf-tree'] },
+        draggable: '.tf-tree-item',
+        sort: false,
+        onAdd: evt => {
+            const nodeId = evt.item.dataset.nodeId;
+            if (nodeId && evt.from.classList.contains('tf-tree-children')) zone.__tfStashRef?.invokeMethodAsync('OnNodeDropped', nodeId);
+        },
+    });
+}
+
+/**
+ * Makes a flat list sortable (Scenes panel, Characters and Locations, corkboard cards); reports moves as
+ * (itemId, newIndex). Presses on form fields and buttons don't start a drag.
+ */
 export function bindList(list, dotnetRef) {
+    if (!(list instanceof HTMLElement)) return; // not rendered (yet)
     list.__tfListRef = dotnetRef;
     if (list.__tfSortable) return;
     let start = null;
     list.__tfSortable = Sortable.create(list, {
         draggable: '[data-item-id]',
-        filter: 'select, input, button',
+        filter: 'select, input, button, textarea',
         preventOnFilter: false,
         animation: 120,
         onStart: evt => { start = { previous: evt.item.previousSibling }; },

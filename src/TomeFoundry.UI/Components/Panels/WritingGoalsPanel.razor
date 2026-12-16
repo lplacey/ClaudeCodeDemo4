@@ -1,0 +1,366 @@
+@inherits PanelBase
+@implements IDisposable
+@using TomeFoundry.Application.Goals
+@using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Domain.Manuscript
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* Writing goals and statistics (catalog 11.1, 11.4, 11.6, 11.7, 11.9, 11.10, 11.16) and tasks with deadlines (11.12, 11.13).
+   Words are the writer's own; they update as the manuscript autosaves. *@
+<div class="tf-goals-panel" data-testid="goals-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to track its goals.</p>
+    }
+    else if (overview is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        <section class="tf-goal-meters" aria-label="Progress">
+            @Meter("This session", overview.SessionWords, overview.SessionWordGoal, "goal-session")
+            @Meter("Today", overview.TodayWords, overview.DailyWordGoal, "goal-today")
+            @Meter("Manuscript", overview.ManuscriptWords, overview.WordGoal, "goal-manuscript")
+            @if (overview.Deadline is { } deadline)
+            {
+                <p class="tf-goal-deadline" data-testid="goal-deadline">
+                    @if (overview.DaysLeft is < 0)
+                    {
+                        <span>⚠ Deadline passed (@deadline.ToString("d MMM yyyy"))</span>
+                    }
+                    else
+                    {
+                        <span>📅 @(overview.DaysLeft == 0 ? "Due today" : $"{overview.DaysLeft} days left") · @deadline.ToString("d MMM yyyy")</span>
+                        @if (overview.WordsPerDayNeeded is { } perDay)
+                        {
+                            <span class="tf-muted">@(perDay == 0 ? "Word goal reached" : $"{perDay:N0} words a day to finish")</span>
+                        }
+                    }
+                </p>
+            }
+            @if (overview.Streak > 1)
+            {
+                <p class="tf-muted">🔥 @overview.Streak days in a row</p>
+            }
+        </section>
+
+        <section class="tf-goal-chart" aria-label="Words written in the last @overview.Recent.Count days">
+            <div class="tf-goal-chart-title">
+                <span>Last @overview.Recent.Count days</span>
+                <span class="tf-muted">@overview.Recent.Sum(d => Math.Max(0, d.Words)).ToString("N0") words</span>
+            </div>
+            @{
+                var max = Math.Max(1, Math.Max(overview.Recent.Max(d => d.Words), overview.DailyWordGoal ?? 0));
+            }
+            <div class="tf-goal-bars" role="img" aria-label="@ChartSummary()">
+                @if (overview.DailyWordGoal is { } daily)
+                {
+                    <div class="tf-goal-target" style="bottom:@Percent(daily, max)%" title="Daily goal: @daily.ToString("N0") words"></div>
+                }
+                @foreach (var day in overview.Recent)
+                {
+                    var words = Math.Max(0, day.Words);
+                    <div class="tf-goal-bar-slot @(day.Day == overview.Today ? "is-today" : "")" title="@day.Day.ToString("ddd d MMM"): @day.Words.ToString("N0") words">
+                        <div class="tf-goal-bar" style="height:@(words == 0 ? 0 : Math.Max(2, Percent(words, max)))%"></div>
+                    </div>
+                }
+            </div>
+            <div class="tf-goal-axis" aria-hidden="true">
+                <span>@overview.Recent[0].Day.ToString("d MMM")</span>
+                <span>Today</span>
+            </div>
+            <details class="tf-goal-table">
+                <summary>Show as a table</summary>
+                <table>
+                    <thead><tr><th scope="col">Day</th><th scope="col">Words</th></tr></thead>
+                    <tbody>
+                        @foreach (var day in overview.Recent.Reverse())
+                        {
+                            <tr><td>@day.Day.ToString("ddd d MMM")</td><td>@day.Words.ToString("N0")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        </section>
+
+        <details class="tf-goal-section">
+            <summary>Manuscript statistics</summary>
+            @{ var stats = overview.Stats; }
+            <dl class="tf-details" data-testid="goal-stats">
+                <dt>Words</dt><dd>@stats.Words.ToString("N0")</dd>
+                <dt>Characters</dt><dd>@stats.Characters.ToString("N0")</dd>
+                @if (stats.Parts > 0)
+                {
+                    <dt>Parts</dt><dd>@stats.Parts</dd>
+                }
+                <dt>Chapters</dt><dd>@stats.Chapters (avg @stats.AverageChapterWords.ToString("N0") words)</dd>
+                <dt>Scenes</dt><dd>@stats.Scenes (avg @stats.AverageSceneWords.ToString("N0") words)</dd>
+                <dt>Pages</dt><dd>about @stats.Pages.ToString("N0")</dd>
+                <dt>Reading time</dt><dd>about @ReadingTime(stats.ReadingMinutes)</dd>
+                @if (stats.FrontAndBackMatterWords > 0)
+                {
+                    <dt>Front/back matter</dt><dd>@stats.FrontAndBackMatterWords.ToString("N0") words</dd>
+                }
+                @foreach (var (status, count) in stats.StatusCounts.Where(s => s.Key != NodeStatus.None).OrderBy(s => s.Key))
+                {
+                    <dt>@NodeIcons.Label(status)</dt><dd>@count</dd>
+                }
+            </dl>
+        </details>
+
+        @if (canEdit)
+        {
+            <button class="tf-btn tf-btn-small" aria-expanded="@editingGoals" data-testid="goal-edit" @onclick="() => editingGoals = !editingGoals">🎯 Set goals</button>
+            @if (editingGoals)
+            {
+                <form class="tf-form tf-goal-form" @onsubmit="SaveGoalsAsync" @onsubmit:preventDefault="true">
+                    <label>Session goal (words) <input class="tf-input" type="number" min="0" data-testid="goal-input-session" @bind="goals.SessionWordGoal" /></label>
+                    <label>Daily goal (words) <input class="tf-input" type="number" min="0" data-testid="goal-input-daily" @bind="goals.DailyWordGoal" /></label>
+                    <label>Manuscript goal (words) <input class="tf-input" type="number" min="0" data-testid="goal-input-manuscript" @bind="goals.WordGoal" /></label>
+                    <label>Deadline <input class="tf-input" type="date" data-testid="goal-input-deadline" @bind="goals.Deadline" /></label>
+                    <button class="tf-btn tf-btn-small tf-btn-primary" type="submit" data-testid="goal-save">Save goals</button>
+                </form>
+            }
+        }
+
+        <section class="tf-goal-tasks" aria-label="Tasks">
+            <div class="tf-tree-group-label">Tasks</div>
+            @if (canEdit)
+            {
+                <form class="tf-research-link-form" @onsubmit="AddTaskAsync" @onsubmit:preventDefault="true">
+                    <input class="tf-input tf-task-text" placeholder="Add a task…" aria-label="New task" data-testid="task-new" @bind="newTask" />
+                    <input class="tf-input tf-task-date" type="date" aria-label="Due date" @bind="newTaskDue" />
+                    <button class="tf-btn tf-btn-small" type="submit">Add</button>
+                </form>
+            }
+            @if (tasks.Count == 0)
+            {
+                <p class="tf-muted">No tasks yet.</p>
+            }
+            <ul class="tf-task-list" data-testid="task-list">
+                @foreach (var task in tasks)
+                {
+                    <li class="tf-task @(task.IsDone ? "is-done" : "") @(task.IsOverdue ? "is-overdue" : "")" @key="task.Id">
+                        <label class="tf-check">
+                            <input type="checkbox" checked="@task.IsDone" disabled="@(!canEdit)" @onchange="() => ToggleTaskAsync(task)" />
+                            <span>@task.Title</span>
+                        </label>
+                        @if (task.DueDate is { } due)
+                        {
+                            <span class="tf-task-due">@(task.IsOverdue ? "⚠ Overdue · " : "")@due.ToString("d MMM")</span>
+                        }
+                        @if (task.NodeTitle is { } node)
+                        {
+                            <span class="tf-task-due">· @node</span>
+                        }
+                        @if (canEdit)
+                        {
+                            <button class="tf-icon-btn tf-note-action" title="Delete task" aria-label="Delete @task.Title" @onclick="() => DeleteTaskAsync(task)">✕</button>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly TimeSpan RefreshDelay = TimeSpan.FromSeconds(2);
+
+    private WorkspaceSession? session;
+    private Guid? projectId;
+    private bool canEdit;
+    private GoalsOverview? overview;
+    private GoalsInput goals = new();
+    private IReadOnlyList<TaskItem> tasks = [];
+    private bool editingGoals;
+    private string newTask = "";
+    private DateOnly? newTaskDue;
+    private string? error;
+    private CancellationTokenSource? pendingRefresh;
+
+    private RenderFragment Meter(string label, int words, int? goal, string testId) => __builder =>
+    {
+        var reached = goal is { } g && words >= g;
+        <div class="tf-goal-meter" data-testid="@testId">
+            <div class="tf-goal-meter-label">
+                <span>@label</span>
+                <span>
+                    <strong>@words.ToString("N0")</strong>@(goal is { } target ? $" / {target:N0}" : " words")
+                    @if (reached)
+                    {
+                        <span class="tf-goal-reached"> ✓ Reached</span>
+                    }
+                </span>
+            </div>
+            @if (goal is { } total)
+            {
+                <div class="tf-goal-track" role="progressbar" aria-label="@label" aria-valuemin="0" aria-valuemax="@total" aria-valuenow="@Math.Max(0, words)">
+                    <div class="tf-goal-fill" style="width:@Percent(Math.Max(0, words), total)%"></div>
+                </div>
+            }
+        </div>
+    };
+
+    private static int Percent(int value, int total) => total <= 0 ? 0 : (int)Math.Round(Math.Min(1.0, value / (double)total) * 100);
+
+    private static string ReadingTime(int minutes) => minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60} min";
+
+    private string ChartSummary()
+    {
+        var recent = overview!.Recent;
+        var best = recent.MaxBy(d => d.Words)!;
+        return $"Words written each day for the last {recent.Count} days. Today: {recent[^1].Words:N0}. Best day: {best.Day:d MMM} with {best.Words:N0}.";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var context = session!.Context;
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            canEdit = false;
+            overview = null;
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (projectId is not { } id)
+        {
+            overview = null;
+            return;
+        }
+
+        try
+        {
+            overview = await Runner.RunAsync<GoalsService, GoalsOverview>(s => s.GetOverviewAsync(id));
+            tasks = await Runner.RunAsync<GoalsService, IReadOnlyList<TaskItem>>(s => s.ListTasksAsync(id));
+            if (!editingGoals)
+            {
+                goals = new GoalsInput
+                {
+                    WordGoal = overview.WordGoal, DailyWordGoal = overview.DailyWordGoal,
+                    SessionWordGoal = overview.SessionWordGoal, Deadline = overview.Deadline,
+                };
+            }
+        }
+        catch (NotFoundException)
+        {
+            overview = null;
+        }
+    }
+
+    private async Task SaveGoalsAsync()
+    {
+        if (await RunAsync(s => s.SetGoalsAsync(projectId!.Value, goals)))
+        {
+            editingGoals = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task AddTaskAsync()
+    {
+        if (string.IsNullOrWhiteSpace(newTask))
+        {
+            return;
+        }
+
+        if (await RunAsync(s => s.AddTaskAsync(projectId!.Value, newTask, newTaskDue)))
+        {
+            newTask = "";
+            newTaskDue = null;
+        }
+    }
+
+    private Task ToggleTaskAsync(TaskItem task) => RunAsync(s => s.SetTaskDoneAsync(task.Id, !task.IsDone));
+
+    private Task DeleteTaskAsync(TaskItem task) => RunAsync(s => s.DeleteTaskAsync(task.Id));
+
+    private async Task<bool> RunAsync(Func<GoalsService, Task> work)
+    {
+        try
+        {
+            await Runner.RunAsync(work);
+            error = null;
+            await LoadAsync();
+            session!.NotifyGoalsChanged();
+            return true;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Autosaves arrive every second or so while writing; the counts refresh shortly after the last one.</summary>
+    private void ScheduleRefresh()
+    {
+        pendingRefresh?.Cancel();
+        var cancel = pendingRefresh = new CancellationTokenSource();
+        _ = Task.Delay(RefreshDelay, cancel.Token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = InvokeAsync(async () =>
+                {
+                    await LoadAsync();
+                    StateHasChanged();
+                });
+            }
+        }, TaskScheduler.Default);
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Manuscript)
+        {
+            ScheduleRefresh();
+        }
+        else if (change is WorkspaceChange.Goals or WorkspaceChange.Projects
+                 || (change == WorkspaceChange.Context && session!.Context.ProjectId != projectId))
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        pendingRefresh?.Cancel();
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}
