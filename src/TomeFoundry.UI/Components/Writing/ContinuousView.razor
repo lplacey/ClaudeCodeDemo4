@@ -18,7 +18,7 @@ else
         {
             <article class="tf-continuous-doc" @key="doc.NodeId" style="--tf-doc-depth:@doc.Depth">
                 <header class="tf-continuous-title" title="@doc.NodeType">@doc.Title</header>
-                <DocumentEditor NodeId="doc.NodeId" ReadOnly="ReadOnly" IsActive="doc.NodeId == ActiveNodeId"
+                <DocumentEditor NodeId="doc.NodeId" ReadOnly="ReadOnly" IsActive="doc.NodeId == ActiveNodeId" Typewriter="Typewriter"
                                 Placeholder="@($"Write {doc.Title}…")"
                                 OnFocused="ed => OnFocused.InvokeAsync((doc.NodeId, ed))"
                                 OnSelectionChanged="OnSelectionChanged" OnStatsChanged="OnStatsChanged" OnSaveStatusChanged="OnSaveStatusChanged" />
@@ -36,6 +36,9 @@ else
 
     [Parameter]
     public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool Typewriter { get; set; }
 
     [Parameter]
     public EventCallback<(Guid NodeId, DocumentEditor Editor)> OnFocused { get; set; }

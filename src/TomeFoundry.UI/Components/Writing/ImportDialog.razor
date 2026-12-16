@@ -1,0 +1,133 @@
+@using Microsoft.Extensions.Options
+@using TomeFoundry.Application.Import
+@inject ServiceRunner Runner
+@inject IOptions<StorageOptions> Storage
+@inject IEnumerable<IManuscriptImporter> Importers
+
+@* Import a Word, Scrivener, Markdown or text file (catalog 1.15, 16.8–16.11, 16.19): as a new project, or into
+   the end of an existing project's manuscript. *@
+<div class="tf-dialog-backdrop" @onclick="CloseAsync">
+    <div class="tf-dialog" role="dialog" aria-modal="true" aria-label="Import" @onclick:stopPropagation="true" data-testid="import-dialog">
+        <header class="tf-dialog-header">
+            <h2>@(ProjectId is null ? "Import a manuscript" : $"Import into “{ProjectTitle}”")</h2>
+            <button class="tf-icon-btn" aria-label="Close" @onclick="CloseAsync">✕</button>
+        </header>
+
+        @if (result is not null)
+        {
+            <div class="tf-alert tf-alert-ok" role="status" data-testid="import-result">
+                Imported @result.Documents.ToString("N0") @(result.Documents == 1 ? "document" : "documents") (@result.Words.ToString("N0") words)@(result.ResearchItems > 0 ? $" and {result.ResearchItems:N0} research items" : "").
+            </div>
+            @if (result.Warnings.Count > 0)
+            {
+                <ul class="tf-import-warnings">
+                    @foreach (var warning in result.Warnings)
+                    {
+                        <li>@warning</li>
+                    }
+                </ul>
+            }
+            <div class="tf-form-actions">
+                <button class="tf-btn tf-btn-primary" data-testid="import-open" @onclick="OpenAsync">@(ProjectId is null ? "Open the project" : "Done")</button>
+            </div>
+        }
+        else
+        {
+            @if (error is not null)
+            {
+                <div class="tf-alert tf-alert-error" role="alert">@error</div>
+            }
+            <div class="tf-form">
+                <fieldset disabled="@busy">
+                    <p class="tf-muted tf-import-help">
+                        Word (.docx), Markdown (.md) and text (.txt) files, or a Scrivener project. To import from Scrivener, first zip
+                        the project's .scriv folder (on Windows: right-click it, then Send to › Compressed folder; on a Mac: Compress).
+                    </p>
+                    <label class="tf-btn tf-file-btn">
+                        @(file is null ? "Choose a file…" : "Choose another file…")
+                        <InputFile accept="@accept" OnChange="Choose" data-testid="import-file" aria-label="File to import" />
+                    </label>
+                    @if (file is not null)
+                    {
+                        <p data-testid="import-file-name"><strong>@file.Name</strong> · @ResearchDisplay.Size(file.Size)</p>
+                    }
+                    <div class="tf-form-row">
+                        <label class="tf-check"><input type="checkbox" @bind="options.SplitAtHeadings" /> Start chapters and scenes at headings</label>
+                        <label class="tf-check"><input type="checkbox" @bind="options.SplitAtSceneBreaks" /> Start new scenes at scene breaks (* * *, #)</label>
+                    </div>
+                </fieldset>
+                <div class="tf-form-actions">
+                    <button class="tf-btn tf-btn-primary" disabled="@(busy || file is null)" data-testid="import-run" @onclick="ImportAsync">@(busy ? "Importing…" : "Import")</button>
+                    <button class="tf-btn" disabled="@busy" @onclick="CloseAsync">Cancel</button>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>Null imports as a new project.</summary>
+    [Parameter]
+    public Guid? ProjectId { get; set; }
+
+    [Parameter]
+    public string? ProjectTitle { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Raised when the writer leaves the dialog after a successful import.</summary>
+    [Parameter]
+    public EventCallback<ImportResult> OnImported { get; set; }
+
+    private readonly ImportOptions options = new();
+    private IBrowserFile? file;
+    private ImportResult? result;
+    private string accept = "";
+    private bool busy;
+    private string? error;
+
+    protected override void OnInitialized() => accept = string.Join(',', Importers.SelectMany(i => i.Extensions).Distinct());
+
+    private void Choose(InputFileChangeEventArgs e)
+    {
+        file = e.File;
+        error = file.Size > Storage.Value.MaxImportBytes
+            ? $"The file is larger than the {Storage.Value.MaxImportBytes / (1024 * 1024)} MB import limit."
+            : null;
+    }
+
+    private async Task ImportAsync()
+    {
+        if (file is null)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await using var stream = file.OpenReadStream(Storage.Value.MaxImportBytes);
+            result = ProjectId is { } projectId
+                ? await Runner.RunAsync<ImportService, ImportResult>(s => s.ImportIntoProjectAsync(projectId, stream, file.Name, options))
+                : await Runner.RunAsync<ImportService, ImportResult>(s => s.ImportAsNewProjectAsync(stream, file.Name, options));
+        }
+        catch (Exception ex) when (ex is AppValidationException or NotFoundException or ForbiddenException)
+        {
+            error = ex.Message;
+        }
+        catch (IOException)
+        {
+            error = "The file couldn't be read. Check that it isn't open elsewhere, then try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task OpenAsync() => OnImported.InvokeAsync(result!);
+
+    private Task CloseAsync() => result is not null ? OpenAsync() : busy ? Task.CompletedTask : OnClose.InvokeAsync();
+}

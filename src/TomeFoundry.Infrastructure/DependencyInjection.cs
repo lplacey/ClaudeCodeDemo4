@@ -3,8 +3,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TomeFoundry.Application;
 using TomeFoundry.Application.Abstractions;
+using TomeFoundry.Application.Export;
+using TomeFoundry.Application.Import;
 using TomeFoundry.Application.Search;
 using TomeFoundry.Infrastructure.Files;
+using TomeFoundry.Infrastructure.Formats;
 using TomeFoundry.Infrastructure.Identity;
 using TomeFoundry.Infrastructure.Persistence;
 using TomeFoundry.Infrastructure.Search;
@@ -34,6 +37,17 @@ public static class DependencyInjection
         services.AddSingleton<IFileStore, LocalFileStore>();
         services.AddSingleton<LuceneSearchIndex>();
         services.AddSingleton<ISearchIndex>(sp => sp.GetRequiredService<LuceneSearchIndex>());
+
+        // Import and export formats (Phase 1.2). Order here is the order shown in the import dialog.
+        services.AddSingleton<IManuscriptImporter, WordImporter>();
+        services.AddSingleton<IManuscriptImporter, ScrivenerImporter>();
+        services.AddSingleton<IManuscriptImporter, MarkdownImporter>();
+        services.AddSingleton<IManuscriptImporter, PlainTextImporter>();
+        services.AddSingleton<IManuscriptExporter, DocxExporter>();
+        services.AddSingleton<IManuscriptExporter, PdfExporter>();
+        services.AddSingleton<IManuscriptExporter, MarkdownExporter>();
+        services.AddSingleton<IManuscriptExporter, PlainTextExporter>();
+        services.AddSingleton<IManuscriptExporter, RtfExporter>();
         return services;
     }
 }

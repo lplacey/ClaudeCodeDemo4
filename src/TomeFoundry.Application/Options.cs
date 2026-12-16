@@ -25,5 +25,12 @@ public class StorageOptions
     /// <summary>Root for the search index. Must be local disk (not a network share) because of file locking.</summary>
     public string IndexRoot { get; set; } = "";
 
+    /// <summary>Largest image upload (covers, research images).</summary>
     public long MaxUploadBytes { get; set; } = 10 * 1024 * 1024;
+
+    /// <summary>Largest research file (PDFs and other attachments).</summary>
+    public long MaxAttachmentBytes { get; set; } = 100 * 1024 * 1024;
+
+    /// <summary>Largest file accepted for import (a zipped Scrivener project can be large).</summary>
+    public long MaxImportBytes { get; set; } = 250 * 1024 * 1024;
 }

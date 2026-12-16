@@ -4,6 +4,7 @@ using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
 using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
+using TomeFoundry.Domain.Research;
 using TomeFoundry.Domain.Styles;
 using TomeFoundry.Domain.Workspace;
 
@@ -26,6 +27,10 @@ public interface IAppDbContext
     DbSet<ProjectStyle> ProjectStyles { get; }
 
     DbSet<UserPreferences> UserPreferences { get; }
+
+    DbSet<ResearchItem> ResearchItems { get; }
+
+    DbSet<ResearchLink> ResearchLinks { get; }
 
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
 

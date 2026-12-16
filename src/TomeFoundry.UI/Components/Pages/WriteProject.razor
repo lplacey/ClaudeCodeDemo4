@@ -1,6 +1,7 @@
 @page "/projects/{ProjectId:guid}/write"
 @implements IAsyncDisposable
 @using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Application.Research
 @using TomeFoundry.Application.Styles
 @using TomeFoundry.Domain.Manuscript
 @using TomeFoundry.UI.Components.Writing
@@ -27,7 +28,7 @@ else if (project is null || tree is null || state is null)
 else
 {
     <style>@styleCss</style>
-    <div class="tf-write">
+    <div class="tf-write @ModeClasses" data-testid="write-view">
         <div class="tf-write-tabs">
             <button class="tf-icon-btn" title="Back (Alt+←)" aria-label="Back" @onclick="GoBackAsync">←</button>
             <button class="tf-icon-btn" title="Forward (Alt+→)" aria-label="Forward" @onclick="GoForwardAsync">→</button>
@@ -54,8 +55,29 @@ else
                         aria-pressed="@(state.Continuous is not null)" @onclick="ToggleContinuous">≡</button>
                 <button class="tf-tb-btn @(state.Split ? "is-on" : "")" title="Split screen (Ctrl+\)" aria-label="Split screen" aria-pressed="@state.Split" @onclick="ToggleSplit">⫿</button>
                 <button class="tf-tb-btn" title="Find (Ctrl+F)" aria-label="Find" @onclick="() => OpenFind(false)">🔍</button>
-                <button class="tf-tb-btn" title="Split at the cursor (Ctrl+Shift+K)" aria-label="Split at the cursor" disabled="@(!canEdit || activeEditor is null)" @onclick="SplitAtCursorAsync">✂</button>
+                <button class="tf-tb-btn" title="Split at the cursor (Ctrl+Shift+K)" aria-label="Split at the cursor" disabled="@(!canEdit || activeEditor is null || activeNodeId is null)" @onclick="SplitAtCursorAsync">✂</button>
                 <button class="tf-tb-btn" title="Merge with the next item of the same kind" aria-label="Merge with next" disabled="@(!canEdit || activeNodeId is null)" @onclick="MergeWithNextAsync">⤓</button>
+                <span class="tf-tb-sep" aria-hidden="true"></span>
+                <button class="tf-tb-btn @(writing.DistractionFree ? "is-on" : "")" title="Distraction-free writing (Ctrl+Shift+F)" aria-label="Distraction-free writing"
+                        aria-pressed="@writing.DistractionFree" data-testid="mode-distraction-free" @onclick="() => SetMode(WritingMode.DistractionFree, !writing.DistractionFree)">◎</button>
+                <div class="tf-menu-anchor">
+                    <button class="tf-tb-btn" title="Writing view" aria-label="Writing view" aria-expanded="@viewMenuOpen" data-testid="view-menu" @onclick="() => viewMenuOpen = !viewMenuOpen">▤</button>
+                    @if (viewMenuOpen)
+                    {
+                        <div class="tf-menu tf-menu-right" role="menu" @onclick="() => viewMenuOpen = false">
+                            <button role="menuitemcheckbox" aria-checked="@fullscreen" data-testid="mode-fullscreen" @onclick="ToggleFullscreenAsync">@Check(fullscreen) Full screen (F11)</button>
+                            <button role="menuitemcheckbox" aria-checked="@writing.Typewriter" data-testid="mode-typewriter" @onclick="() => SetMode(WritingMode.Typewriter, !writing.Typewriter)">@Check(writing.Typewriter) Typewriter scrolling</button>
+                            <button role="menuitemcheckbox" aria-checked="@writing.PageView" data-testid="mode-page-view" @onclick="() => SetMode(WritingMode.PageView, !writing.PageView)">@Check(writing.PageView) Page view</button>
+                            <button role="menuitemcheckbox" aria-checked="@writing.DistractionFree" @onclick="() => SetMode(WritingMode.DistractionFree, !writing.DistractionFree)">@Check(writing.DistractionFree) Distraction-free (Ctrl+Shift+F)</button>
+                        </div>
+                    }
+                </div>
+                @if (canEdit)
+                {
+                    <button class="tf-tb-btn" title="Import a Word, Scrivener, Markdown or text file into this project" aria-label="Import" data-testid="import-open-dialog" @onclick="() => showImport = true">⇩</button>
+                }
+                <button class="tf-tb-btn" title="Export (Ctrl+Shift+E)" aria-label="Export" data-testid="export-open-dialog" @onclick="() => showExport = true">⇪</button>
+                <span class="tf-tb-sep" aria-hidden="true"></span>
                 <button class="tf-tb-btn" title="Style sheet" aria-label="Style sheet" @onclick="() => showStyles = true">Aa</button>
                 <button class="tf-tb-btn" title="Keyboard shortcuts (Ctrl+/)" aria-label="Keyboard shortcuts" @onclick="() => showShortcuts = true">⌨</button>
                 <a class="tf-tb-btn" href="/projects/@ProjectId" title="Project details" aria-label="Project details">ⓘ</a>
@@ -74,7 +96,7 @@ else
             <section class="tf-pane @(state.Split && activePane == 0 ? "is-focused" : "")" aria-label="Main document">
                 @if (state.Continuous is { } root && tree.Find(root) is { } rootNode)
                 {
-                    <ContinuousView @ref="continuous" RootNodeId="root" ActiveNodeId="activeNodeId" ReadOnly="!canEdit"
+                    <ContinuousView @ref="continuous" RootNodeId="root" ActiveNodeId="activeNodeId" ReadOnly="!canEdit" Typewriter="writing.Typewriter"
                                     OnFocused="x => OnEditorFocused(0, x.NodeId, x.Editor)"
                                     OnSelectionChanged="s => OnSelection(rootNode.Id, s, continuousView: true)"
                                     OnStatsChanged="_ => StateHasChanged()" OnSaveStatusChanged="s => OnSaveStatus(rootNode.Id, s)" />
@@ -96,8 +118,15 @@ else
             </section>
             @if (state.Split)
             {
-                <section class="tf-pane @(activePane == 1 ? "is-focused" : "")" aria-label="Second document">
-                    @if (state.Secondary is { } secondary && tree.Find(secondary) is { } secondaryNode)
+                <section class="tf-pane @(activePane == 1 ? "is-focused" : "")" aria-label="@(state.Reference is null ? "Second document" : "Reference")">
+                    @if (state.Reference is { } reference)
+                    {
+                        <ResearchViewer @key="reference" ResearchId="reference" ReadOnly="!canEdit" IsActive="activePane == 1"
+                                        OnClose="CloseReference" OnFocused="OnReferenceFocused"
+                                        OnSelectionChanged="s => { if (activeNodeId is null) selection = s; }"
+                                        OnSaveStatusChanged="s => OnSaveStatus(reference, s)" />
+                    }
+                    else if (state.Secondary is { } secondary && tree.Find(secondary) is { } secondaryNode)
                     {
                         @Document(secondaryNode, pane: 1)
                     }
@@ -106,11 +135,22 @@ else
                         <div class="tf-page-sheet tf-empty-doc">
                             <label>
                                 Show beside the main document:
-                                <select class="tf-input" @onchange="e => ShowSecondary(e.Value as string)">
+                                <select class="tf-input" data-testid="secondary-choice" @onchange="e => ShowSecondary(e.Value as string)">
                                     <option value="">Choose…</option>
-                                    @foreach (var n in tree.Nodes.Where(n => !n.NodeType.IsContainer() && n.Id != state.Active))
+                                    <optgroup label="Manuscript">
+                                        @foreach (var n in tree.Nodes.Where(n => !n.NodeType.IsContainer() && n.Id != state.Active))
+                                        {
+                                            <option value="@n.Id">@(new string(' ', Math.Max(0, n.Depth - 1) * 2))@n.Title</option>
+                                        }
+                                    </optgroup>
+                                    @if (research.Count > 0)
                                     {
-                                        <option value="@n.Id">@(new string(' ', Math.Max(0, n.Depth - 1) * 2))@n.Title</option>
+                                        <optgroup label="Research">
+                                            @foreach (var r in research)
+                                            {
+                                                <option value="r:@r.Id">@ResearchDisplay.Icon(r.Kind) @r.Title</option>
+                                            }
+                                        </optgroup>
                                     }
                                 </select>
                             </label>
@@ -148,7 +188,24 @@ else
             }
             <span class="tf-save-state tf-save-@SaveState.ToString().ToLowerInvariant()" data-testid="save-state">@SaveText</span>
         </footer>
+
+        @if (writing.DistractionFree)
+        {
+            <button class="tf-focus-exit" title="Leave distraction-free writing (Esc)" data-testid="distraction-free-exit"
+                    @onclick="() => SetMode(WritingMode.DistractionFree, false)">Exit distraction-free</button>
+        }
     </div>
+
+    @if (showExport)
+    {
+        var scope = activeNodeId is { } a ? (tree.ChapterOf(a) ?? tree.Find(a)) : null;
+        <ExportDialog ProjectId="ProjectId" ScopeNodeId="@(scope is { NodeType: not ManuscriptNodeType.FrontMatter and not ManuscriptNodeType.Body and not ManuscriptNodeType.BackMatter } ? scope.Id : null)"
+                      ScopeTitle="@scope?.Title" OnClose="() => showExport = false" />
+    }
+    @if (showImport)
+    {
+        <ImportDialog ProjectId="ProjectId" ProjectTitle="@project.Title" OnClose="() => showImport = false" OnImported="ImportedAsync" />
+    }
 
     @if (showStyles)
     {
@@ -196,6 +253,12 @@ else
     private bool findReplace;
     private bool showStyles;
     private bool showShortcuts;
+    private bool showExport;
+    private bool showImport;
+    private bool viewMenuOpen;
+    private bool fullscreen;
+    private WritingModes writing = new();
+    private IReadOnlyList<ResearchSummary> research = [];
     private string? toast;
     private IJSObjectReference? shortcutsModule;
     private IJSObjectReference? shortcutsHandle;
@@ -203,6 +266,11 @@ else
     private DotNetObjectReference<WriteProject>? self;
 
     private string? ActiveTitle => activeNodeId is { } id ? tree?.Find(id)?.Title : null;
+
+    private string ModeClasses =>
+        $"{(writing.DistractionFree ? "is-distraction-free" : "")} {(writing.Typewriter ? "is-typewriter" : "")} {(writing.PageView ? "is-page-view" : "")}".Trim();
+
+    private static string Check(bool on) => on ? "✓" : " ";
 
     private SaveStatus SaveState =>
         saveStates.Values.Contains(SaveStatus.Error) ? SaveStatus.Error
@@ -222,7 +290,7 @@ else
     {
         <div class="tf-page-sheet">
             <header class="tf-doc-title">@Breadcrumb(node)</header>
-            <DocumentEditor @key="KeyFor(node.Id)" NodeId="node.Id" ReadOnly="!canEdit" IsActive="activePane == pane" AutoFocus="pane == activePane"
+            <DocumentEditor @key="KeyFor(node.Id)" NodeId="node.Id" ReadOnly="!canEdit" IsActive="activePane == pane" AutoFocus="pane == activePane" Typewriter="writing.Typewriter"
                             Placeholder="@(node.NodeType == ManuscriptNodeType.Scene ? "Start writing the scene…" : $"Write {node.Title}…")"
                             OnFocused="ed => OnEditorFocused(pane, node.Id, ed)"
                             OnSelectionChanged="s => OnSelection(node.Id, s)"
@@ -249,7 +317,8 @@ else
 
             if (tree?.Find(doc) is not null)
             {
-                Show(doc, secondary: state?.Split == true && activePane == 1);
+                // A research reference in the second pane stays put; documents then open in the main pane.
+                Show(doc, secondary: state?.Split == true && activePane == 1 && state.Reference is null);
             }
         }
     }
@@ -276,8 +345,10 @@ else
         }
 
         session.SelectProject(project.Id, project.Title);
+        writing = session.Snapshot().Writing;
         await ReloadTreeAsync();
         await ReloadStylesAsync();
+        await ReloadResearchAsync();
 
         if (Doc is null && state!.Active is null && state.Continuous is null && tree!.FirstDocument() is { } first)
         {
@@ -315,6 +386,10 @@ else
         styles = await Runner.RunAsync<StyleService, IReadOnlyList<StyleModel>>(s => s.ListAsync(ProjectId));
         styleCss = Appearance.StyleSheetCss(styles);
     }
+
+    /// <summary>The research library, offered in the second pane's chooser.</summary>
+    private async Task ReloadResearchAsync() =>
+        research = await Runner.RunAsync<ResearchService, IReadOnlyList<ResearchSummary>>(s => s.ListAsync(ProjectId));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -399,9 +474,78 @@ else
 
     private void ShowSecondary(string? value)
     {
-        if (Guid.TryParse(value, out var id))
+        if (value?.StartsWith("r:", StringComparison.Ordinal) == true && Guid.TryParse(value[2..], out var researchId))
+        {
+            session!.Update(l => l.EditorState(ProjectId).ShowReference(researchId));
+            state = session.Snapshot().EditorState(ProjectId);
+        }
+        else if (Guid.TryParse(value, out var id))
         {
             Show(id, secondary: true);
+        }
+    }
+
+    // ---------------------------------------------------------------- research beside the manuscript
+
+    private void CloseReference()
+    {
+        session!.Update(l => l.EditorState(ProjectId).CloseReference());
+        state = session.Snapshot().EditorState(ProjectId);
+        if (activePane == 1)
+        {
+            activePane = 0;
+            activeEditor = null;
+            activeNodeId = state.Active;
+        }
+    }
+
+    /// <summary>
+    /// The reference pane's notes editor takes the toolbar and Find, but it isn't a manuscript item: split, merge and
+    /// the word counts keep referring to the manuscript.
+    /// </summary>
+    private void OnReferenceFocused(DocumentEditor editor)
+    {
+        activePane = 1;
+        activeEditor = editor;
+        activeNodeId = null;
+        selection = null;
+    }
+
+    // ---------------------------------------------------------------- writing modes (catalog 2.4–2.6, 2.34, 15.16)
+
+    private void SetMode(WritingMode mode, bool on)
+    {
+        session!.Update(l => l.SetWritingMode(mode, on));
+        writing = session.Snapshot().Writing;
+    }
+
+    private async Task ToggleFullscreenAsync()
+    {
+        if (shortcutsModule is not null)
+        {
+            fullscreen = await shortcutsModule.InvokeAsync<bool>("toggleFullscreen");
+        }
+    }
+
+    [JSInvokable]
+    public Task OnFullscreenChanged(bool isFullscreen)
+    {
+        fullscreen = isFullscreen;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    // ---------------------------------------------------------------- import
+
+    private async Task ImportedAsync(TomeFoundry.Application.Import.ImportResult result)
+    {
+        showImport = false;
+        session!.NotifyManuscriptChanged();
+        session.NotifyResearchChanged();
+        await ReloadTreeAsync();
+        await ReloadResearchAsync();
+        if (result.FirstDocumentId is { } first)
+        {
+            await OpenAsync(first);
         }
     }
 
@@ -628,6 +772,24 @@ else
             case "forward":
                 await GoForwardAsync();
                 break;
+            case "distractionFree":
+                SetMode(WritingMode.DistractionFree, !writing.DistractionFree);
+                break;
+            case "fullscreen":
+                await ToggleFullscreenAsync();
+                break;
+            case "export":
+                showExport = true;
+                break;
+            case "escape":
+                // Esc leaves distraction-free writing unless it is closing something else first.
+                if (writing.DistractionFree && !findOpen && !showStyles && !showShortcuts && !showExport && !showImport && !viewMenuOpen)
+                {
+                    SetMode(WritingMode.DistractionFree, false);
+                }
+
+                viewMenuOpen = false;
+                break;
         }
 
         StateHasChanged();
@@ -670,7 +832,7 @@ else
 
     private void OnSessionChanged(WorkspaceChange change)
     {
-        if (change is not (WorkspaceChange.Manuscript or WorkspaceChange.Styles))
+        if (change is not (WorkspaceChange.Manuscript or WorkspaceChange.Styles or WorkspaceChange.Research or WorkspaceChange.Layout))
         {
             return;
         }
@@ -682,13 +844,29 @@ else
                 return;
             }
 
-            if (change == WorkspaceChange.Manuscript)
+            switch (change)
             {
-                await ReloadTreeAsync();
-            }
-            else
-            {
-                await ReloadStylesAsync();
+                case WorkspaceChange.Manuscript:
+                    await ReloadTreeAsync();
+                    break;
+                case WorkspaceChange.Styles:
+                    await ReloadStylesAsync();
+                    break;
+                case WorkspaceChange.Research:
+                    await ReloadResearchAsync();
+                    break;
+                default:
+                    // Panels (in any window) can show research beside the manuscript or change the writing modes.
+                    var snapshot = session!.Snapshot();
+                    var previousReference = state?.Reference;
+                    state = snapshot.EditorState(ProjectId);
+                    writing = snapshot.Writing;
+                    if (state.Reference is not null && state.Reference != previousReference)
+                    {
+                        activePane = 1;
+                    }
+
+                    break;
             }
 
             StateHasChanged();

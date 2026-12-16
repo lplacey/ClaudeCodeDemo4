@@ -1,0 +1,245 @@
+@inherits PanelBase
+@implements IDisposable
+@using TomeFoundry.Application.Research
+@using TomeFoundry.Domain.Research
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* Notes and research for the current chapter or scene (catalog 3.16, 3.17, 7.3, 7.4). Notes are edited right here;
+   other research opens beside the manuscript. Follows the selection in any window. *@
+<div class="tf-notes-panel" data-testid="notes-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its notes.</p>
+    }
+    else if (context.NodeId is null)
+    {
+        <p class="tf-muted">Select a chapter or scene to see its notes.</p>
+    }
+    else if (linked is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        <div class="tf-notes-for">Notes for <strong>@context.NodeTitle</strong></div>
+        @if (canEdit)
+        {
+            <div class="tf-tree-toolbar">
+                <button class="tf-btn tf-btn-small" data-testid="notes-add" @onclick="AddNoteAsync">+ Note</button>
+                @if (attachable.Count > 0)
+                {
+                    <select class="tf-input tf-notes-attach" aria-label="Link research" @onchange="e => AttachAsync(e.Value as string)">
+                        <option value="">Link research…</option>
+                        @foreach (var item in attachable)
+                        {
+                            <option value="@item.Id">@ResearchDisplay.Icon(item.Kind) @item.Title</option>
+                        }
+                    </select>
+                }
+            </div>
+        }
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        @if (linked.Count == 0)
+        {
+            <p class="tf-muted">No notes or research linked here yet.</p>
+        }
+
+        <ul class="tf-notes-list" data-testid="notes-list">
+            @foreach (var item in linked)
+            {
+                var open = expanded.Contains(item.Id);
+                <li class="tf-note @(open ? "is-open" : "")" @key="item.Id" data-research-id="@item.Id">
+                    <div class="tf-note-header">
+                        @if (item.Kind == ResearchKind.Note)
+                        {
+                            <button class="tf-note-toggle" aria-expanded="@open" @onclick="() => Toggle(item.Id)">
+                                <span class="tf-chevron" aria-hidden="true">▸</span> @item.Title
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="tf-note-toggle" title="Show beside the manuscript" @onclick="() => Show(item)">
+                                <span aria-hidden="true">@ResearchDisplay.Icon(item.Kind)</span> @item.Title
+                            </button>
+                        }
+                        <button class="tf-icon-btn tf-note-action" title="Show beside the manuscript" aria-label="Show @item.Title beside the manuscript" @onclick="() => Show(item)">⧉</button>
+                        @if (canEdit)
+                        {
+                            <button class="tf-icon-btn tf-note-action" title="Unlink from @context.NodeTitle" aria-label="Unlink @item.Title" @onclick="() => DetachAsync(item)">✕</button>
+                        }
+                    </div>
+                    @if (item.Kind == ResearchKind.Image && item.MediaId is { } image)
+                    {
+                        <img class="tf-note-image" src="/media/@image" alt="@item.Title" loading="lazy" @onclick="() => Show(item)" />
+                    }
+                    @if (open)
+                    {
+                        <div class="tf-note-editor">
+                            <DocumentEditor @key="item.Id" NodeId="item.Id" Kind="EditorDocumentKind.ResearchNote" ReadOnly="!canEdit" AutoFocus="item.Id == justCreated"
+                                            Placeholder="Write a note…" />
+                        </div>
+                    }
+                    else if (item.Kind == ResearchKind.Note && item.Preview.Length > 0)
+                    {
+                        <p class="tf-note-preview" @onclick="() => Toggle(item.Id)">@item.Preview</p>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private EditorContext context = EditorContext.Empty;
+    private Guid? projectId;
+    private Guid? loadedNode;
+    private bool canEdit;
+    private IReadOnlyList<ResearchSummary>? linked;
+    private IReadOnlyList<ResearchSummary> attachable = [];
+    private readonly HashSet<Guid> expanded = [];
+    private Guid? justCreated;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        context = session!.Context;
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            canEdit = false;
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (context.NodeId != loadedNode)
+        {
+            loadedNode = context.NodeId;
+            expanded.Clear();
+            linked = null;
+        }
+
+        if (projectId is not { } id || context.NodeId is not { } node)
+        {
+            linked = null;
+            return;
+        }
+
+        try
+        {
+            var all = await Runner.RunAsync<ResearchService, IReadOnlyList<ResearchSummary>>(s => s.ListAsync(id));
+            var first = linked is null;
+            linked = all.Where(r => r.NodeIds.Contains(node)).ToList();
+            attachable = all.Where(r => !r.NodeIds.Contains(node)).ToList();
+            if (first && linked.Count(r => r.Kind == ResearchKind.Note) == 1)
+            {
+                // A single note opens straight away.
+                expanded.Add(linked.First(r => r.Kind == ResearchKind.Note).Id);
+            }
+        }
+        catch (NotFoundException)
+        {
+            linked = [];
+            attachable = [];
+        }
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!expanded.Remove(id))
+        {
+            expanded.Add(id);
+        }
+    }
+
+    private void Show(ResearchSummary item) =>
+        session!.Update(l => l.EditorState(item.ProjectId).ShowReference(item.Id));
+
+    private async Task AddNoteAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var id = await Runner.RunAsync<ResearchService, Guid>(s => s.CreateNoteAsync(projectId!.Value, nodeId: context.NodeId));
+            expanded.Add(id);
+            justCreated = id;
+            session!.NotifyResearchChanged();
+        });
+    }
+
+    private async Task AttachAsync(string? value)
+    {
+        if (Guid.TryParse(value, out var id) && context.NodeId is { } node)
+        {
+            await RunAsync(async () =>
+            {
+                await Runner.RunAsync<ResearchService>(s => s.AttachAsync(id, node));
+                session!.NotifyResearchChanged();
+            });
+        }
+    }
+
+    private Task DetachAsync(ResearchSummary item) => RunAsync(async () =>
+    {
+        await Runner.RunAsync<ResearchService>(s => s.DetachAsync(item.Id, context.NodeId!.Value));
+        expanded.Remove(item.Id);
+        session!.NotifyResearchChanged();
+    });
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+            error = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Context or WorkspaceChange.Research or WorkspaceChange.Projects)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

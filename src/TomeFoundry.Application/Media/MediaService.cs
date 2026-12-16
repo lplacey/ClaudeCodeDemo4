@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TomeFoundry.Application.Abstractions;
@@ -6,10 +7,14 @@ using TomeFoundry.Domain.Media;
 
 namespace TomeFoundry.Application.Media;
 
-public sealed record MediaContent(Stream Content, string ContentType, string FileName);
+public sealed record MediaContent(Stream Content, string ContentType, string FileName)
+{
+    /// <summary>Only recognised images and PDFs are shown in the browser; anything else is always downloaded.</summary>
+    public bool CanShowInline => MediaService.IsInlineType(ContentType);
+}
 
 /// <summary>Validates uploads, writes bytes to the file store, and keeps the metadata row in SQL Server.</summary>
-public sealed class MediaService(
+public sealed partial class MediaService(
     IAppDbContext db,
     IFileStore fileStore,
     IProjectAuthorizer authorizer,
@@ -39,6 +44,38 @@ public sealed class MediaService(
         {
             ProjectId = projectId,
             OriginalFileName = Path.GetFileName(fileName),
+            ContentType = detected.ContentType,
+            SizeBytes = buffer.Length,
+            RelativePath = relativePath,
+        };
+        db.MediaAssets.Add(asset);
+        await db.SaveChangesAsync(cancellationToken);
+        return asset;
+    }
+
+    /// <summary>
+    /// Saves a file for the research library (catalog 7.7, 7.10, 7.11). Images and PDFs are recognised by their
+    /// signature; anything else is stored as an opaque download that is never shown inline.
+    /// </summary>
+    public async Task<MediaAsset> SaveFileAsync(Guid projectId, Stream content, string fileName, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.Edit, cancellationToken);
+
+        // Buffer to a temporary file: attachments can be far larger than images.
+        await using var buffer = new FileStream(
+            Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+        await CopyWithLimitAsync(content, buffer, storageOptions.Value.MaxAttachmentBytes, cancellationToken);
+        buffer.Position = 0;
+        var head = new byte[16];
+        var read = await buffer.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, cancellationToken);
+        var detected = DetectFileType(head.AsSpan(0, read), fileName);
+
+        buffer.Position = 0;
+        var relativePath = await fileStore.SaveAsync(buffer, detected.Extension, cancellationToken);
+        var asset = new MediaAsset
+        {
+            ProjectId = projectId,
+            OriginalFileName = Clip(Path.GetFileName(fileName), 260),
             ContentType = detected.ContentType,
             SizeBytes = buffer.Length,
             RelativePath = relativePath,
@@ -82,6 +119,32 @@ public sealed class MediaService(
         await db.SaveChangesAsync(cancellationToken);
         await fileStore.DeleteAsync(asset.RelativePath, cancellationToken);
     }
+
+    public const string OctetStream = "application/octet-stream";
+
+    public static bool IsInlineType(string contentType) =>
+        contentType is "image/png" or "image/jpeg" or "image/gif" or "image/webp" or "application/pdf";
+
+    internal static (string ContentType, string Extension) DetectFileType(ReadOnlySpan<byte> data, string fileName)
+    {
+        if (DetectImageType(data) is { } image)
+        {
+            return image;
+        }
+
+        if (data.StartsWith("%PDF-"u8))
+        {
+            return ("application/pdf", ".pdf");
+        }
+
+        var extension = Path.GetExtension(fileName);
+        return (OctetStream, SafeExtension().IsMatch(extension) ? extension.ToLowerInvariant() : ".bin");
+    }
+
+    private static string Clip(string value, int maxLength) => value.Length <= maxLength ? value : value[^maxLength..];
+
+    [GeneratedRegex(@"^\.[A-Za-z0-9]{1,10}$")]
+    private static partial Regex SafeExtension();
 
     internal static (string ContentType, string Extension)? DetectImageType(ReadOnlySpan<byte> data)
     {

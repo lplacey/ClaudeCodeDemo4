@@ -1,0 +1,379 @@
+@inherits PanelBase
+@implements IDisposable
+@using Microsoft.Extensions.Options
+@using TomeFoundry.Application.Research
+@using TomeFoundry.Domain.Research
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+@inject IOptions<StorageOptions> Storage
+
+@* The research library (catalog 7.1–7.11, 7.18): notes, images, PDFs, links and files. Click an item to show it
+   beside the manuscript; link it to the current chapter or scene from its menu. *@
+<div class="tf-research-panel" data-testid="research-panel">
+    @if (projectId is null)
+    {
+        <p class="tf-muted">Open a project to see its research.</p>
+    }
+    else if (items is null)
+    {
+        <p class="tf-muted">Loading…</p>
+    }
+    else
+    {
+        @if (canEdit)
+        {
+            <div class="tf-tree-toolbar">
+                <button class="tf-btn tf-btn-small" title="New research note" @onclick="AddNoteAsync">+ Note</button>
+                <button class="tf-btn tf-btn-small" title="Bookmark a web page" @onclick="() => { addingLink = true; linkUrl = string.Empty; }">+ Link</button>
+                <label class="tf-btn tf-btn-small tf-file-btn" title="Add images, PDFs or other files">
+                    @(uploading > 0 ? $"Uploading {uploading}…" : "+ File")
+                    <InputFile multiple OnChange="UploadAsync" data-testid="research-upload" aria-label="Add files" />
+                </label>
+            </div>
+        }
+
+        @if (addingLink)
+        {
+            <form class="tf-research-link-form" @onsubmit="AddLinkAsync" @onsubmit:preventDefault="true">
+                <input class="tf-input" type="text" inputmode="url" placeholder="example.com/page" aria-label="Web address" @bind="linkUrl" @bind:event="oninput" data-testid="research-link-url" />
+                <button class="tf-btn tf-btn-small tf-btn-primary" type="submit">Add</button>
+                <button class="tf-btn tf-btn-small" type="button" @onclick="() => addingLink = false">Cancel</button>
+            </form>
+        }
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert" @onclick="() => error = null">@error</div>
+        }
+
+        @if (items.Count > 0)
+        {
+            <div class="tf-research-filter">
+                <input class="tf-input" type="search" placeholder="Filter research" aria-label="Filter research" @bind="filter" @bind:event="oninput" />
+                <select class="tf-input" aria-label="Kind" @bind="kindFilter">
+                    <option value="">All</option>
+                    @foreach (var kind in Enum.GetValues<ResearchKind>().Where(k => items.Any(i => i.Kind == k)))
+                    {
+                        <option value="@kind">@ResearchDisplay.Plural(kind)</option>
+                    }
+                </select>
+            </div>
+        }
+
+        <ul class="tf-research-list" data-testid="research-list">
+            @foreach (var item in Visible())
+            {
+                var linkedHere = context.NodeId is { } here && item.NodeIds.Contains(here);
+                <li class="tf-research-item @(item.Id == shownId ? "is-selected" : "")" @key="item.Id" data-research-id="@item.Id">
+                    <div class="tf-research-row" @onclick="() => Show(item)" title="Show beside the manuscript">
+                        @if (item.Kind == ResearchKind.Image && item.MediaId is { } image)
+                        {
+                            <img class="tf-research-thumb" src="/media/@image" alt="" loading="lazy" />
+                        }
+                        else
+                        {
+                            <span class="tf-research-icon" aria-hidden="true">@ResearchDisplay.Icon(item.Kind)</span>
+                        }
+                        @if (renaming == item.Id)
+                        {
+                            <input class="tf-input tf-tree-rename" @bind="renameText" @bind:event="oninput" @onclick:stopPropagation="true"
+                                   @onkeydown="e => OnRenameKey(e, item)" @onfocusout="() => CommitRenameAsync(item)" aria-label="New title" />
+                        }
+                        else
+                        {
+                            <span class="tf-research-text">
+                                <span class="tf-research-title">@item.Title</span>
+                                <span class="tf-research-meta">@Meta(item)</span>
+                            </span>
+                        }
+                        @if (linkedHere)
+                        {
+                            <span class="tf-research-linked" title="Linked to @context.NodeTitle">🔗</span>
+                        }
+                        <button class="tf-tree-more" aria-label="More actions for @item.Title" @onclick="() => menuFor = menuFor == item.Id ? null : item.Id" @onclick:stopPropagation="true">⋯</button>
+                    </div>
+                    @if (menuFor == item.Id)
+                    {
+                        <div class="tf-menu" role="menu" @onclick="() => menuFor = null">
+                            <button role="menuitem" @onclick="() => Show(item)">Show beside the manuscript</button>
+                            @if (canEdit && context.NodeId is { } node)
+                            {
+                                @if (linkedHere)
+                                {
+                                    <button role="menuitem" @onclick="() => DetachAsync(item, node)">Unlink from “@context.NodeTitle”</button>
+                                }
+                                else
+                                {
+                                    <button role="menuitem" @onclick="() => AttachAsync(item, node)">Link to “@context.NodeTitle”</button>
+                                }
+                            }
+                            @if (item.MediaId is { } media)
+                            {
+                                <a role="menuitem" class="tf-menu-link" href="/media/@media?download=true" download="@item.FileName">Download</a>
+                            }
+                            @if (canEdit)
+                            {
+                                <button role="menuitem" @onclick="() => StartRename(item)">Rename</button>
+                                <button role="menuitem" class="tf-menu-danger" @onclick="() => DeleteAsync(item)">Delete</button>
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+        @if (items.Count == 0)
+        {
+            <p class="tf-muted">No research yet. Add notes, images, PDFs, web links and other files.</p>
+        }
+    }
+</div>
+
+@code {
+    private WorkspaceSession? session;
+    private EditorContext context = EditorContext.Empty;
+    private Guid? projectId;
+    private IReadOnlyList<ResearchSummary>? items;
+    private bool canEdit;
+    private string filter = "";
+    private string kindFilter = "";
+    private bool addingLink;
+    private string linkUrl = "";
+    private Guid? menuFor;
+    private Guid? renaming;
+    private string renameText = "";
+    private int uploading;
+    private string? error;
+
+    // The item shown in the reference pane, highlighted in the list.
+    private Guid? shownId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        context = session!.Context;
+        RefreshShown();
+        if (context.ProjectId != projectId)
+        {
+            projectId = context.ProjectId;
+            items = null;
+            filter = "";
+            kindFilter = "";
+            if (projectId is { } pid)
+            {
+                try
+                {
+                    var project = await Runner.RunAsync<ProjectService, ProjectDetails>(s => s.GetAsync(pid));
+                    canEdit = ProjectPermissions.Allows(project.Role, project.Visibility, ProjectPermission.Edit);
+                }
+                catch (NotFoundException)
+                {
+                    projectId = null;
+                }
+            }
+        }
+
+        if (projectId is { } id)
+        {
+            try
+            {
+                items = await Runner.RunAsync<ResearchService, IReadOnlyList<ResearchSummary>>(s => s.ListAsync(id));
+            }
+            catch (NotFoundException)
+            {
+                projectId = null;
+                items = null;
+            }
+        }
+    }
+
+    private void RefreshShown() =>
+        shownId = session!.Context.ProjectId is { } p && session.Snapshot().Editors.TryGetValue(p, out var state) ? state.Reference : null;
+
+    private IEnumerable<ResearchSummary> Visible() => items!
+        .Where(i => kindFilter.Length == 0 || i.Kind.ToString() == kindFilter)
+        .Where(i => filter.Length == 0
+            || i.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+            || i.Preview.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+            || (i.Url?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private static string Meta(ResearchSummary item)
+    {
+        var parts = new List<string>();
+        switch (item.Kind)
+        {
+            case ResearchKind.Note:
+                if (item.Preview.Length > 0)
+                {
+                    parts.Add(item.Preview);
+                }
+
+                break;
+            case ResearchKind.Link when item.Url is { } url && Uri.TryCreate(url, UriKind.Absolute, out var uri):
+                parts.Add(uri.Host);
+                break;
+            default:
+                if (item.SizeBytes > 0)
+                {
+                    parts.Add($"{ResearchDisplay.Label(item.Kind)} · {ResearchDisplay.Size(item.SizeBytes)}");
+                }
+
+                break;
+        }
+
+        if (item.NodeIds.Count > 0)
+        {
+            parts.Add($"linked to {item.NodeIds.Count}");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private void Show(ResearchSummary item)
+    {
+        menuFor = null;
+        session!.Update(l => l.EditorState(item.ProjectId).ShowReference(item.Id));
+    }
+
+    private async Task AddNoteAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var id = await Runner.RunAsync<ResearchService, Guid>(s => s.CreateNoteAsync(projectId!.Value));
+            session!.NotifyResearchChanged();
+            session.Update(l => l.EditorState(projectId!.Value).ShowReference(id));
+        });
+    }
+
+    private async Task AddLinkAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Runner.RunAsync<ResearchService, Guid>(s => s.CreateLinkAsync(projectId!.Value, linkUrl));
+            addingLink = false;
+            session!.NotifyResearchChanged();
+        });
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        var files = e.GetMultipleFiles(20);
+        uploading = files.Count;
+        foreach (var file in files)
+        {
+            await RunAsync(async () =>
+            {
+                await using var stream = file.OpenReadStream(Storage.Value.MaxAttachmentBytes);
+                await Runner.RunAsync<ResearchService, Guid>(s => s.UploadAsync(projectId!.Value, stream, file.Name));
+            });
+            uploading--;
+            StateHasChanged();
+        }
+
+        uploading = 0;
+        session!.NotifyResearchChanged();
+    }
+
+    private Task AttachAsync(ResearchSummary item, Guid nodeId) => RunAsync(async () =>
+    {
+        await Runner.RunAsync<ResearchService>(s => s.AttachAsync(item.Id, nodeId));
+        session!.NotifyResearchChanged();
+    });
+
+    private Task DetachAsync(ResearchSummary item, Guid nodeId) => RunAsync(async () =>
+    {
+        await Runner.RunAsync<ResearchService>(s => s.DetachAsync(item.Id, nodeId));
+        session!.NotifyResearchChanged();
+    });
+
+    private Task DeleteAsync(ResearchSummary item) => RunAsync(async () =>
+    {
+        await Runner.RunAsync<ResearchService>(s => s.DeleteAsync(item.Id));
+        session!.Update(l => l.EditorState(item.ProjectId).Reference == item.Id && l.EditorState(item.ProjectId).CloseReference());
+        session.NotifyResearchChanged();
+    });
+
+    private void StartRename(ResearchSummary item)
+    {
+        renaming = item.Id;
+        renameText = item.Title;
+    }
+
+    private async Task OnRenameKey(KeyboardEventArgs e, ResearchSummary item)
+    {
+        if (e.Key == "Enter")
+        {
+            await CommitRenameAsync(item);
+        }
+        else if (e.Key == "Escape")
+        {
+            renaming = null;
+        }
+    }
+
+    private async Task CommitRenameAsync(ResearchSummary item)
+    {
+        if (renaming != item.Id)
+        {
+            return;
+        }
+
+        renaming = null;
+        if (renameText.Trim() != item.Title)
+        {
+            await RunAsync(async () =>
+            {
+                await Runner.RunAsync<ResearchService>(s => s.RenameAsync(item.Id, renameText));
+                session!.NotifyResearchChanged();
+            });
+        }
+    }
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+            error = null;
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException or IOException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change is WorkspaceChange.Context or WorkspaceChange.Research or WorkspaceChange.Projects or WorkspaceChange.Layout)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                // Layout changes only move the selection highlight; everything else can change the list.
+                if (change == WorkspaceChange.Layout)
+                {
+                    RefreshShown();
+                }
+                else
+                {
+                    await LoadAsync();
+                }
+
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

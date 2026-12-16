@@ -3,6 +3,8 @@
 @inject ServiceRunner Runner
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@using TomeFoundry.UI.Components.Writing
 
 <PageTitle>Projects · @AppInfo.Name</PageTitle>
 
@@ -14,6 +16,7 @@
         <label class="tf-check">
             <input type="checkbox" @bind="showArchived" @bind:after="LoadAsync" /> Show archived
         </label>
+        <button class="tf-btn" title="Create a project from a Word, Scrivener, Markdown or text file" data-testid="import-project" @onclick="() => showImport = true">Import…</button>
     </div>
 
     @if (projects is null)
@@ -27,6 +30,7 @@
             {
                 <p>No projects yet. Create your first novel, screenplay or short story.</p>
                 <a class="tf-btn tf-btn-primary" href="/projects/new">Create a project</a>
+                <button class="tf-btn" @onclick="() => showImport = true">Import a manuscript</button>
             }
             else
             {
@@ -73,12 +77,18 @@
     }
 </div>
 
+@if (showImport)
+{
+    <ImportDialog OnClose="() => showImport = false" OnImported="Imported" />
+}
+
 @code {
     private IReadOnlyList<ProjectSummary>? projects;
     private string search = "";
     private bool showArchived;
     private CancellationTokenSource? searchDelay;
     private WorkspaceSession? session;
+    private bool showImport;
 
     protected override async Task OnInitializedAsync()
     {
@@ -109,6 +119,15 @@
     {
         await Runner.RunAsync<ProjectService>(s => s.SetFavoriteAsync(project.Id, !project.IsFavorite));
         session!.NotifyProjectsChanged();
+    }
+
+    private void Imported(TomeFoundry.Application.Import.ImportResult result)
+    {
+        showImport = false;
+        session!.NotifyProjectsChanged();
+        Navigation.NavigateTo(result.FirstDocumentId is { } doc
+            ? $"/projects/{result.ProjectId}/write?doc={doc}"
+            : $"/projects/{result.ProjectId}/write");
     }
 
     private static string Initial(string title) => string.IsNullOrWhiteSpace(title) ? "?" : title.Trim()[..1].ToUpperInvariant();

@@ -1,0 +1,126 @@
+@implements IAsyncDisposable
+@using TomeFoundry.Application.Export
+@inject ServiceRunner Runner
+@inject IJSRuntime JS
+
+@* Compile and export (catalog 1.16, 13.1–13.3, 13.6–13.8, 16.14) with the default compile profile. *@
+<div class="tf-dialog-backdrop" @onclick="OnClose">
+    <div class="tf-dialog" role="dialog" aria-modal="true" aria-label="Export" @onclick:stopPropagation="true" data-testid="export-dialog">
+        <header class="tf-dialog-header">
+            <h2>Export</h2>
+            <button class="tf-icon-btn" aria-label="Close" @onclick="OnClose">✕</button>
+        </header>
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">@error</div>
+        }
+        <div class="tf-form tf-export-form">
+            <fieldset disabled="@busy">
+                <div class="tf-export-formats" role="radiogroup" aria-label="Format">
+                    @foreach (var (format, name, detail) in Formats)
+                    {
+                        <label class="tf-export-format @(options.Format == format ? "is-selected" : "")">
+                            <input type="radio" name="tf-export-format" checked="@(options.Format == format)" @onchange="() => options.Format = format" />
+                            <span><strong>@name</strong><span class="tf-muted">@detail</span></span>
+                        </label>
+                    }
+                </div>
+                @if (ScopeNodeId is { } scope)
+                {
+                    <label>
+                        What to export
+                        <select class="tf-input" @onchange="e => wholeManuscript = (e.Value as string) != scope.ToString()">
+                            <option value="" selected="@wholeManuscript">The whole manuscript</option>
+                            <option value="@scope" selected="@(!wholeManuscript)">Only “@ScopeTitle”</option>
+                        </select>
+                    </label>
+                }
+                <div class="tf-form-row">
+                    <label class="tf-check"><input type="checkbox" @bind="options.IncludeFrontMatter" disabled="@(!wholeManuscript)" /> Front matter (with a title page)</label>
+                    <label class="tf-check"><input type="checkbox" @bind="options.IncludeBackMatter" disabled="@(!wholeManuscript)" /> Back matter</label>
+                </div>
+                <div class="tf-form-row">
+                    <label class="tf-check"><input type="checkbox" @bind="options.SceneTitles" /> Scene titles instead of scene breaks (* * *)</label>
+                    <label class="tf-check"><input type="checkbox" @bind="options.ChapterPageBreaks" /> Start chapters on a new page</label>
+                </div>
+            </fieldset>
+            <div class="tf-form-actions">
+                <button class="tf-btn tf-btn-primary" disabled="@busy" data-testid="export-run" @onclick="ExportAsync">@(busy ? "Exporting…" : "Export")</button>
+                <button class="tf-btn" @onclick="OnClose">Close</button>
+                @if (done is not null)
+                {
+                    <span class="tf-muted" role="status">Saved “@done”.</span>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ProjectId { get; set; }
+
+    /// <summary>The current part or chapter, offered as an alternative to the whole manuscript.</summary>
+    [Parameter]
+    public Guid? ScopeNodeId { get; set; }
+
+    [Parameter]
+    public string? ScopeTitle { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private static readonly (ExportFormat Format, string Name, string Detail)[] Formats =
+    [
+        (ExportFormat.Docx, "Word (.docx)", "Standard manuscript layout, with headings Word can navigate"),
+        (ExportFormat.Pdf, "PDF", "Ready to read or print, fonts included"),
+        (ExportFormat.Markdown, "Markdown (.md)", "Plain text with headings and formatting marks"),
+        (ExportFormat.PlainText, "Plain text (.txt)", "Text only"),
+        (ExportFormat.Rtf, "Rich Text (.rtf)", "Opens in most word processors"),
+    ];
+
+    private readonly ExportOptions options = new();
+    private bool wholeManuscript = true;
+    private bool busy;
+    private string? error;
+    private string? done;
+    private IJSObjectReference? module;
+
+    private async Task ExportAsync()
+    {
+        busy = true;
+        error = null;
+        done = null;
+        try
+        {
+            options.RootNodeId = wholeManuscript ? null : ScopeNodeId;
+            var file = await Runner.RunAsync<ExportService, ExportFile>(s => s.ExportAsync(ProjectId, options));
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/js/files.js");
+            using var stream = new DotNetStreamReference(new MemoryStream(file.Content));
+            await module.InvokeVoidAsync("downloadFile", file.FileName, file.ContentType, stream);
+            done = file.FileName;
+        }
+        catch (Exception ex) when (ex is AppValidationException or NotFoundException or ForbiddenException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

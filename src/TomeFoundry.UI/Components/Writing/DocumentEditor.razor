@@ -4,8 +4,9 @@
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
 @using TomeFoundry.Application.Manuscript
+@using TomeFoundry.Application.Research
 
-@* One rich-text editor for one manuscript item. Use @key with the node id so a different item gets a new editor. *@
+@* One rich-text editor for one manuscript item (or one research item's notes). Use @key with the id so a different item gets a new editor. *@
 <div class="tf-doc @(IsActive ? "is-active" : "")" data-node-id="@NodeId">
     @if (error is not null)
     {
@@ -15,8 +16,16 @@
 </div>
 
 @code {
+    /// <summary>The manuscript item, or the research item when <see cref="Kind"/> is <see cref="EditorDocumentKind.ResearchNote"/>.</summary>
     [Parameter, EditorRequired]
     public Guid NodeId { get; set; }
+
+    [Parameter]
+    public EditorDocumentKind Kind { get; set; }
+
+    /// <summary>Typewriter scrolling (catalog 2.6).</summary>
+    [Parameter]
+    public bool Typewriter { get; set; }
 
     [Parameter]
     public bool ReadOnly { get; set; }
@@ -49,6 +58,7 @@
     private string? error;
     private bool disposed;
     private Task? initialization;
+    private bool appliedTypewriter;
 
     public SaveStatus Status { get; private set; } = SaveStatus.Saved;
 
@@ -73,7 +83,7 @@
         {
             self = DotNetObjectReference.Create(this);
             module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/TomeFoundry.UI/lib/editor/tome-editor.js");
-            var content = await Runner.RunAsync<ManuscriptService, NodeContent>(s => s.GetContentAsync(NodeId));
+            var contentJson = await LoadAsync();
             if (disposed)
             {
                 return;
@@ -81,10 +91,11 @@
 
             var created = await module.InvokeAsync<int>("createEditor", host, self, new
             {
-                contentJson = content.ContentJson,
+                contentJson,
                 editable = !ReadOnly,
                 placeholder = Placeholder ?? (ReadOnly ? "" : "Start writing…"),
-                saveUrl = $"/api/manuscript/{NodeId}/content",
+                saveUrl = Kind == EditorDocumentKind.ResearchNote ? $"/api/research/{NodeId}/content" : $"/api/manuscript/{NodeId}/content",
+                typewriter = Typewriter,
             });
             if (disposed)
             {
@@ -93,6 +104,7 @@
             }
 
             handle = created;
+            appliedTypewriter = Typewriter;
             await RefreshStatsAsync();
             if (AutoFocus && !ReadOnly && !disposed)
             {
@@ -101,12 +113,47 @@
         }
         catch (NotFoundException)
         {
-            error = "This item no longer exists.";
+            error = Kind == EditorDocumentKind.ResearchNote ? "This research item no longer exists." : "This item no longer exists.";
             StateHasChanged();
         }
         catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
         {
             // The window or the editor closed during start-up.
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (handle is { } h && module is not null && !disposed && Typewriter != appliedTypewriter)
+        {
+            appliedTypewriter = Typewriter;
+            try
+            {
+                await module.InvokeVoidAsync("setTypewriter", h, Typewriter);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    private async Task<string> LoadAsync() => Kind == EditorDocumentKind.ResearchNote
+        ? (await Runner.RunAsync<ResearchService, ResearchDetails>(s => s.GetAsync(NodeId))).ContentJson
+        : (await Runner.RunAsync<ManuscriptService, NodeContent>(s => s.GetContentAsync(NodeId))).ContentJson;
+
+    /// <summary>Saves to the right service and tells every window what changed.</summary>
+    private async Task SaveAsync(ContentUpdate update)
+    {
+        var session = await Sessions.GetAsync(CurrentUser.UserId);
+        if (Kind == EditorDocumentKind.ResearchNote)
+        {
+            await Runner.RunAsync<ResearchService, DateTimeOffset>(s => s.SaveContentAsync(NodeId, update));
+            session.NotifyResearchChanged();
+        }
+        else
+        {
+            await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, update));
+            session.NotifyManuscriptChanged();
         }
     }
 
@@ -118,12 +165,11 @@
         await SetStatusAsync(SaveStatus.Saving);
         try
         {
-            await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, new ContentUpdate(json, text)));
+            await SaveAsync(new ContentUpdate(json, text));
             error = null;
             Stats = new DocumentStats(words, characters);
             await OnStatsChanged.InvokeAsync(Stats);
             await SetStatusAsync(SaveStatus.Saved);
-            (await Sessions.GetAsync(CurrentUser.UserId)).NotifyManuscriptChanged();
         }
         catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
         {
@@ -244,8 +290,7 @@
                 var pending = await module.InvokeAsync<PendingContent?>("destroyEditor", h);
                 if (pending is not null && !ReadOnly)
                 {
-                    await Runner.RunAsync<ManuscriptService, SaveResult>(s => s.SaveContentAsync(NodeId, new ContentUpdate(pending.Json, pending.Text)));
-                    (await Sessions.GetAsync(CurrentUser.UserId)).NotifyManuscriptChanged();
+                    await SaveAsync(new ContentUpdate(pending.Json, pending.Text));
                 }
             }
 

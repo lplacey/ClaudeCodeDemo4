@@ -10,13 +10,24 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageReference Include="Lucene.Net" Version="4.8.0-beta00018" />
     <PackageReference Include="Lucene.Net.Analysis.Common" Version="4.8.0-beta00018" />
     <PackageReference Include="Lucene.Net.QueryParser" Version="4.8.0-beta00018" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.15" />
+    <!-- Pinned: PDFsharp/MigraDoc 6.5+ is AGPL-3.0 with a runtime licence check; 6.2.x is the last MIT release. Do not upgrade without a licence review. -->
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
+    <PackageReference Include="RtfPipe" Version="2.0.7677.4303" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Literata (SIL Open Font License, see Formats/Fonts/Literata-LICENSE), embedded in exported PDFs on every platform. -->
+    <EmbeddedResource Include="Formats\Fonts\*.ttf" LogicalName="TomeFoundry.Fonts.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

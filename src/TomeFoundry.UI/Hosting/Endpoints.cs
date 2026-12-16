@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using Microsoft.AspNetCore.Routing;
 using TomeFoundry.Application;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Manuscript;
 using TomeFoundry.Application.Media;
+using TomeFoundry.Application.Research;
 using TomeFoundry.Infrastructure.Persistence;
 using TomeFoundry.UI.Workspace;
 
@@ -16,7 +18,9 @@ public static class Endpoints
     public static IEndpointRouteBuilder MapTomeFoundryEndpoints(this IEndpointRouteBuilder app)
     {
         // Images and other files from the file store. Access follows the owning project's permissions.
-        app.MapGet("/media/{id:guid}", async (Guid id, MediaService media, HttpContext http, CancellationToken ct) =>
+        // Only recognised images and PDFs are shown in the browser; any other research file is always downloaded
+        // (?download=1 downloads those too), so an uploaded HTML or SVG file can never run as part of the app.
+        app.MapGet("/media/{id:guid}", async (Guid id, bool? download, MediaService media, HttpContext http, CancellationToken ct) =>
         {
             var content = await media.OpenAsync(id, ct);
             if (content is null)
@@ -27,6 +31,14 @@ public static class Endpoints
             // A media id never changes content (a new cover gets a new id), so it can be cached for a long time.
             http.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
             http.Response.Headers.XContentTypeOptions = "nosniff";
+            if (download == true || !content.CanShowInline)
+            {
+                http.Response.Headers.ContentSecurityPolicy = "sandbox";
+                return Results.Stream(content.Content, content.CanShowInline ? content.ContentType : MediaService.OctetStream,
+                    fileDownloadName: content.FileName, enableRangeProcessing: true);
+            }
+
+            http.Response.Headers.ContentDisposition = new ContentDispositionHeaderValue("inline") { FileNameStar = content.FileName }.ToString();
             return Results.Stream(content.Content, content.ContentType, enableRangeProcessing: true);
         });
 
@@ -59,37 +71,10 @@ public static class Endpoints
 
         // Last-chance save from the editor when a window closes with unsaved typing (fetch keepalive).
         // The custom header can't be sent cross-site without CORS, which keeps other sites from posting here.
-        app.MapPost("/api/manuscript/{nodeId:guid}/content", async (Guid nodeId, HttpRequest request, ManuscriptService manuscript, CancellationToken ct) =>
-        {
-            if (request.Headers["X-TF-Save"] != "1")
-            {
-                return Results.BadRequest();
-            }
-
-            var body = await request.ReadFromJsonAsync<ContentUpdate>(ct);
-            if (body is null)
-            {
-                return Results.BadRequest();
-            }
-
-            try
-            {
-                await manuscript.SaveContentAsync(nodeId, body, ct);
-                return Results.NoContent();
-            }
-            catch (NotFoundException)
-            {
-                return Results.NotFound();
-            }
-            catch (ForbiddenException)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-            catch (AppValidationException ex)
-            {
-                return Results.BadRequest(ex.Message);
-            }
-        });
+        app.MapPost("/api/manuscript/{nodeId:guid}/content", (Guid nodeId, HttpRequest request, ManuscriptService manuscript, CancellationToken ct) =>
+            LastChanceSaveAsync(request, body => manuscript.SaveContentAsync(nodeId, body, ct), ct));
+        app.MapPost("/api/research/{researchId:guid}/content", (Guid researchId, HttpRequest request, ResearchService research, CancellationToken ct) =>
+            LastChanceSaveAsync(request, body => research.SaveContentAsync(researchId, body, ct), ct));
 
         // PWA support so the cloud edition can be installed on iPhone/iPad (catalog 15.26).
         app.MapGet("/manifest.webmanifest", () => Results.Text(Manifest, "application/manifest+json"));
@@ -100,6 +85,38 @@ public static class Endpoints
         });
 
         return app;
+    }
+
+    private static async Task<IResult> LastChanceSaveAsync(HttpRequest request, Func<ContentUpdate, Task> save, CancellationToken ct)
+    {
+        if (request.Headers["X-TF-Save"] != "1")
+        {
+            return Results.BadRequest();
+        }
+
+        var body = await request.ReadFromJsonAsync<ContentUpdate>(ct);
+        if (body is null)
+        {
+            return Results.BadRequest();
+        }
+
+        try
+        {
+            await save(body);
+            return Results.NoContent();
+        }
+        catch (NotFoundException)
+        {
+            return Results.NotFound();
+        }
+        catch (ForbiddenException)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (AppValidationException ex)
+        {
+            return Results.BadRequest(ex.Message);
+        }
     }
 
     // The product name comes from the build-time AppInfo constant.

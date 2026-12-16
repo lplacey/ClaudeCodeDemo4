@@ -1,7 +1,7 @@
 @inject PanelRegistry Registry
 
 @* The panel list element is always rendered (only hidden by CSS) so the drag-and-drop binding on it survives mode changes. *@
-<aside class="tf-sidebar tf-@DockName mode-@Layout.Sidebar(Dock).Mode.ToString().ToLowerInvariant() @(IsOpen ? "is-open" : "")"
+<aside class="tf-sidebar tf-@DockName mode-@Mode.ToString().ToLowerInvariant() @(IsOpen ? "is-open" : "") @(ForceSlideOut ? "is-forced" : "")"
        style="--tf-width:@(Layout.Sidebar(Dock).Width)px"
        @onmouseleave="() => { if (IsOpen && Mode != SidebarMode.Pinned) OnOpenChanged.InvokeAsync(false); }">
     @* Unpinned: this icon strip is all that shows; hovering it slides the full sidebar out over it (see app.css). *@
@@ -16,7 +16,11 @@
     <div class="tf-sidebar-body">
         <header class="tf-sidebar-header">
             <span class="tf-sidebar-title">@Title</span>
-            @if (Mode == SidebarMode.Pinned)
+            @if (ForceSlideOut)
+            {
+                <span class="tf-muted tf-forced-note" title="Distraction-free writing keeps both sidebars out of the way">Distraction-free</span>
+            }
+            else if (Mode == SidebarMode.Pinned)
             {
                 <button class="tf-icon-btn" title="Unpin: slide out over the editor" aria-label="Unpin @Title" @onclick="() => OnModeChanged.InvokeAsync(SidebarMode.SlideOut)">📌</button>
             }
@@ -58,6 +62,10 @@
     [Parameter]
     public bool IsOpen { get; set; }
 
+    /// <summary>Distraction-free writing: show as a slide-out whatever the saved mode is (the saved mode is kept).</summary>
+    [Parameter]
+    public bool ForceSlideOut { get; set; }
+
     [Parameter]
     public EventCallback<bool> OnOpenChanged { get; set; }
 
@@ -69,7 +77,7 @@
 
     private IReadOnlyList<PanelPlacement> panels = [];
 
-    private SidebarMode Mode => Layout.Sidebar(Dock).Mode;
+    private SidebarMode Mode => ForceSlideOut ? SidebarMode.SlideOut : Layout.Sidebar(Dock).Mode;
 
     private string DockName => Dock.ToString().ToLowerInvariant();
 

@@ -582,3 +582,125 @@ kbd {
     .tf-panes.is-split { flex-direction: column; }
     .tf-pane + .tf-pane { border-left: 0; border-top: 1px solid var(--tf-border); }
 }
+
+/* =====================================================================================================
+   Phase 1.2: writing modes, research, notes, import and export
+   ===================================================================================================== */
+
+/* ---------- distraction-free writing (catalog 2.4, 15.16): no top bar or tabs; sidebars only on hover ---------- */
+.tf-write { position: relative; }
+.tf-shell.is-distraction-free { grid-template-rows: 0 minmax(0, 1fr); }
+.tf-shell.is-distraction-free .tf-topbar { display: none; }
+.tf-shell.is-distraction-free .tf-sidebar { background: var(--tf-paper); border-color: transparent; }
+.tf-shell.is-distraction-free .tf-rail { opacity: 0; transition: opacity .2s ease; }
+.tf-shell.is-distraction-free .tf-sidebar:hover .tf-rail,
+.tf-shell.is-distraction-free .tf-rail:focus-within { opacity: 1; }
+.tf-forced-note { font-size: .72rem; }
+.tf-write.is-distraction-free .tf-write-tabs { display: none; }
+.tf-write.is-distraction-free .tf-toolbar,
+.tf-write.is-distraction-free .tf-statusbar { opacity: 0; transition: opacity .2s ease; }
+.tf-write.is-distraction-free .tf-toolbar:hover, .tf-write.is-distraction-free .tf-toolbar:focus-within,
+.tf-write.is-distraction-free .tf-statusbar:hover { opacity: 1; }
+.tf-focus-exit {
+    position: absolute; top: 6px; right: 14px; z-index: 5;
+    border: 1px solid var(--tf-border); border-radius: 999px; background: var(--tf-surface); color: var(--tf-muted);
+    font: inherit; font-size: .78rem; padding: .2rem .7rem; opacity: .35; transition: opacity .2s ease; cursor: default;
+}
+.tf-focus-exit:hover, .tf-focus-exit:focus { opacity: 1; color: var(--tf-text); }
+
+/* ---------- page view (catalog 2.34): US Letter pages with 1-inch margins and faint page breaks ---------- */
+.tf-write.is-page-view .tf-pane { background: color-mix(in srgb, var(--tf-paper-text) 7%, var(--tf-paper)); }
+.tf-write.is-page-view .tf-page-sheet {
+    box-sizing: border-box; max-width: none; width: min(8.5in, calc(100% - 2rem)); min-height: 11in;
+    margin: 1.5rem auto; padding: 1in; background-color: var(--tf-paper);
+    background-image: repeating-linear-gradient(to bottom,
+        transparent 0, transparent calc(11in - 1px),
+        color-mix(in srgb, var(--tf-paper-muted) 40%, transparent) calc(11in - 1px), color-mix(in srgb, var(--tf-paper-muted) 40%, transparent) 11in);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .16), 0 8px 24px rgba(0, 0, 0, .08);
+}
+.tf-write.is-page-view .tf-reference .tf-page-sheet { min-height: 0; }
+
+/* ---------- typewriter scrolling (catalog 2.6): room above and below so any line can sit mid-window ---------- */
+.tf-write.is-typewriter .tf-page-sheet { padding-top: 45vh; padding-bottom: 50vh; }
+
+/* ---------- toolbar menus ---------- */
+.tf-menu-anchor { position: relative; display: inline-flex; }
+.tf-menu-right { top: 100%; right: 0; }
+.tf-menu-link { display: block; padding: .35rem .6rem; border-radius: 5px; font-size: .88rem; color: var(--tf-text); text-decoration: none; }
+.tf-menu-link:hover { background: var(--tf-surface-2); }
+
+/* ---------- research beside the manuscript (catalog 2.20, 7.18) ---------- */
+.tf-reference { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.tf-reference-header {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-bottom: 1px solid var(--tf-border); background: var(--tf-surface); color: var(--tf-text);
+}
+.tf-reference-icon { font-size: 1.1rem; }
+.tf-reference-title { flex: 1; min-width: 0; margin: 0; padding: .25rem .5rem; font-weight: 600; }
+.tf-reference-body { flex: 1; min-height: 0; overflow: auto; }
+.tf-reference-body.is-pdf { display: flex; flex-direction: column; overflow: hidden; }
+.tf-reference-pdf { flex: 1; width: 100%; min-height: 50vh; border: 0; background: #fff; }
+.tf-reference-body.is-pdf .tf-reference-notes { max-height: 35%; overflow: auto; border-top: 1px solid var(--tf-border); }
+.tf-reference-image { display: block; max-width: calc(100% - 2rem); margin: 1rem auto; border-radius: 6px; box-shadow: var(--tf-shadow); }
+.tf-reference-card { padding: 1.25rem 1.5rem 0; }
+.tf-reference-card label { display: block; font-weight: 600; font-size: .9rem; }
+.tf-reference-notes { padding: .5rem 1.5rem 1rem; }
+.tf-reference-notes h3 { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--tf-paper-muted); margin: .5rem 0; }
+.tf-reference-notes.is-note { padding: 0; }
+.tf-reference-notes:not(.is-note) .tf-prose { min-height: 6em; }
+
+/* ---------- Research panel ---------- */
+.tf-research-link-form, .tf-research-filter { display: flex; gap: 4px; margin-bottom: .5rem; }
+.tf-research-link-form .tf-input, .tf-research-filter .tf-input { margin: 0; padding: .25rem .45rem; font-size: .85rem; min-width: 0; }
+.tf-research-link-form .tf-input, .tf-research-filter input { flex: 1; }
+.tf-research-filter select { flex: 0 0 auto; width: auto; }
+.tf-research-list, .tf-notes-list { list-style: none; margin: 0; padding: 0; }
+.tf-research-item { position: relative; }
+.tf-research-row { display: flex; align-items: center; gap: 6px; padding: .3rem .4rem; border-radius: 6px; cursor: default; }
+.tf-research-row:hover { background: var(--tf-surface-2); }
+.tf-research-item.is-selected > .tf-research-row { background: color-mix(in srgb, var(--tf-primary) 15%, transparent); }
+.tf-research-row:hover .tf-tree-more, .tf-research-item.is-selected .tf-tree-more { opacity: 1; }
+.tf-research-thumb { width: 28px; height: 28px; flex-shrink: 0; object-fit: cover; border-radius: 4px; }
+.tf-research-icon { width: 28px; flex-shrink: 0; text-align: center; }
+.tf-research-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tf-research-title, .tf-research-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-research-meta { font-size: .75rem; color: var(--tf-muted); }
+.tf-research-linked { font-size: .75rem; flex-shrink: 0; }
+
+/* ---------- Notes panel (catalog 3.16, 3.17) ---------- */
+.tf-notes-for { margin-bottom: .4rem; font-size: .85rem; color: var(--tf-muted); }
+.tf-notes-for strong { color: var(--tf-text); }
+.tf-notes-attach { flex: 1; min-width: 0; margin: 0; padding: .2rem .4rem; font-size: .82rem; }
+.tf-note { padding: .3rem 0; border-top: 1px solid var(--tf-border); }
+.tf-note-header { display: flex; align-items: center; gap: 2px; }
+.tf-note-toggle {
+    flex: 1; min-width: 0; padding: .2rem; border: 0; background: transparent; color: var(--tf-text);
+    font: inherit; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default;
+}
+.tf-note .tf-chevron { transform: none; }
+.tf-note.is-open .tf-chevron { transform: rotate(90deg); }
+.tf-note-action { width: 26px; height: 26px; font-size: .8rem; opacity: .55; }
+.tf-note-action:hover, .tf-note-action:focus { opacity: 1; }
+.tf-note-preview {
+    margin: .1rem 0 .2rem 1.2rem; font-size: .82rem; color: var(--tf-muted);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tf-note-image { display: block; max-width: 100%; max-height: 140px; margin: .2rem 0; border-radius: 6px; }
+.tf-note-editor {
+    margin: .2rem 0 .3rem; padding: .4rem .6rem; border: 1px solid var(--tf-border); border-radius: 6px;
+    background: var(--tf-paper); color: var(--tf-paper-text);
+}
+.tf-note-editor .tf-prose { min-height: 4em; font-size: .95rem; }
+.tf-note-editor .tf-prose p { text-indent: 0; }
+
+/* ---------- import and export dialogs ---------- */
+.tf-import-help { margin: 0; }
+.tf-import-warnings { margin: 0 0 1rem; padding-left: 1.2rem; color: var(--tf-muted); }
+.tf-export-formats { display: grid; gap: 4px; }
+.tf-form .tf-export-format {
+    display: flex; align-items: flex-start; gap: .6rem; padding: .45rem .6rem;
+    border: 1px solid var(--tf-border); border-radius: var(--tf-radius); font-weight: 500;
+}
+.tf-export-format.is-selected { border-color: var(--tf-primary); background: color-mix(in srgb, var(--tf-primary) 8%, transparent); }
+.tf-export-format > span { display: flex; flex-direction: column; }
+.tf-export-form .tf-form-actions { margin-top: 1rem; align-items: center; }

@@ -6,6 +6,7 @@ using TomeFoundry.Domain.Manuscript;
 using TomeFoundry.Domain.Media;
 using TomeFoundry.Domain.Preferences;
 using TomeFoundry.Domain.Projects;
+using TomeFoundry.Domain.Research;
 using TomeFoundry.Domain.Styles;
 using TomeFoundry.Domain.Workspace;
 
@@ -29,6 +30,10 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
     public DbSet<ProjectStyle> ProjectStyles => Set<ProjectStyle>();
 
     public DbSet<UserPreferences> UserPreferences => Set<UserPreferences>();
+
+    public DbSet<ResearchItem> ResearchItems => Set<ResearchItem>();
+
+    public DbSet<ResearchLink> ResearchLinks => Set<ResearchLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -90,6 +95,21 @@ public class TomeFoundryDbContext(DbContextOptions<TomeFoundryDbContext> options
         });
 
         modelBuilder.Entity<UserPreferences>(e => e.Property(p => p.Json).HasMaxLength(8000));
+
+        modelBuilder.Entity<ResearchItem>(e =>
+        {
+            e.Property(r => r.Title).HasMaxLength(200).IsRequired();
+            e.Property(r => r.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(r => r.Url).HasMaxLength(2000);
+            e.HasIndex(r => r.ProjectId);
+            e.HasOne<Project>().WithMany().HasForeignKey(r => r.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchLink>(e =>
+        {
+            e.HasIndex(l => new { l.ProjectId, l.NodeId });
+            e.HasIndex(l => l.ResearchItemId);
+        });
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(t => typeof(EntityBase).IsAssignableFrom(t.ClrType)))
         {

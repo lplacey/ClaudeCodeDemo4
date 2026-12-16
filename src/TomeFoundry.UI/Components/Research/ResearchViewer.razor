@@ -1,0 +1,189 @@
+@implements IDisposable
+@using TomeFoundry.Application.Research
+@using TomeFoundry.Domain.Research
+@using TomeFoundry.UI.Components.Writing
+@inject ServiceRunner Runner
+@inject WorkspaceSessionService Sessions
+@inject ICurrentUser CurrentUser
+
+@* A research item shown beside the manuscript (side-by-side reference, catalog 2.20, 7.18): the image, PDF (in the
+   browser's own viewer), link or file, with the item's notes. *@
+<div class="tf-reference" data-testid="reference-pane">
+    @if (missing)
+    {
+        <div class="tf-page-sheet tf-empty-doc">
+            <p>This research item no longer exists.</p>
+            <button class="tf-btn" @onclick="OnClose">Close</button>
+        </div>
+    }
+    else if (item is null)
+    {
+        <p class="tf-loading">Loading…</p>
+    }
+    else
+    {
+        <header class="tf-reference-header">
+            <span class="tf-reference-icon" aria-hidden="true">@ResearchDisplay.Icon(item.Kind)</span>
+            <input class="tf-input tf-reference-title" value="@item.Title" aria-label="Title" disabled="@ReadOnly" data-testid="reference-title"
+                   @onchange="e => RenameAsync(e.Value as string)" />
+            <span class="tf-badge">@ResearchDisplay.Label(item.Kind)</span>
+            @if (item.Kind == ResearchKind.Link && item.Url is { } url)
+            {
+                <a class="tf-tb-btn" href="@url" target="_blank" rel="noopener noreferrer" title="Open in your browser" aria-label="Open in your browser">↗</a>
+            }
+            @if (item.MediaId is { } mediaId)
+            {
+                <a class="tf-tb-btn" href="/media/@mediaId?download=true" download="@item.FileName" title="Download" aria-label="Download">⤓</a>
+            }
+            <button class="tf-tb-btn" title="Close the reference" aria-label="Close the reference" @onclick="OnClose">✕</button>
+        </header>
+
+        @if (error is not null)
+        {
+            <div class="tf-alert tf-alert-error" role="alert">@error</div>
+        }
+
+        <div class="tf-reference-body @(item.Kind == ResearchKind.Pdf ? "is-pdf" : "")">
+            @switch (item.Kind)
+            {
+                case ResearchKind.Image:
+                    <img class="tf-reference-image" src="/media/@item.MediaId" alt="@item.Title" />
+                    break;
+                case ResearchKind.Pdf:
+                    <iframe class="tf-reference-pdf" src="/media/@item.MediaId" title="@item.Title"></iframe>
+                    break;
+                case ResearchKind.Link:
+                    <div class="tf-reference-card">
+                        <label>
+                            Address
+                            <input class="tf-input" value="@item.Url" disabled="@ReadOnly" aria-label="Web address" @onchange="e => SetUrlAsync(e.Value as string)" />
+                        </label>
+                        <p class="tf-muted">Web pages open in your browser, beside @AppInfo.Name. Keep what matters in the notes below.</p>
+                    </div>
+                    break;
+                case ResearchKind.File:
+                    <div class="tf-reference-card">
+                        <p><strong>@item.FileName</strong> · @ResearchDisplay.Size(item.SizeBytes)</p>
+                        <a class="tf-btn" href="/media/@item.MediaId?download=true" download="@item.FileName">Download</a>
+                    </div>
+                    break;
+            }
+
+            <section class="tf-reference-notes @(item.Kind == ResearchKind.Note ? "is-note" : "")" aria-label="Notes">
+                @if (item.Kind != ResearchKind.Note)
+                {
+                    <h3>Notes</h3>
+                }
+                <div class="@(item.Kind == ResearchKind.Note ? "tf-page-sheet" : "")">
+                    <DocumentEditor @key="item.Id" NodeId="item.Id" Kind="EditorDocumentKind.ResearchNote" ReadOnly="ReadOnly" IsActive="IsActive"
+                                    Placeholder="@(item.Kind == ResearchKind.Note ? "Write your note…" : "Notes about this item…")"
+                                    OnFocused="ed => OnFocused.InvokeAsync(ed)" OnSelectionChanged="s => OnSelectionChanged.InvokeAsync(s)"
+                                    OnSaveStatusChanged="s => OnSaveStatusChanged.InvokeAsync(s)" />
+                </div>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ResearchId { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool IsActive { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<DocumentEditor> OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<EditorSelectionState> OnSelectionChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<SaveStatus> OnSaveStatusChanged { get; set; }
+
+    private ResearchDetails? item;
+    private Guid loaded;
+    private bool missing;
+    private string? error;
+    private WorkspaceSession? session;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = await Sessions.GetAsync(CurrentUser.UserId);
+        session.Changed += OnSessionChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ResearchId != loaded)
+        {
+            loaded = ResearchId;
+            item = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            item = await Runner.RunAsync<ResearchService, ResearchDetails>(s => s.GetAsync(ResearchId));
+            missing = false;
+        }
+        catch (NotFoundException)
+        {
+            missing = true;
+        }
+    }
+
+    private async Task RenameAsync(string? title)
+    {
+        await ChangeAsync(s => s.RenameAsync(ResearchId, title ?? ""));
+    }
+
+    private async Task SetUrlAsync(string? url)
+    {
+        await ChangeAsync(s => s.SetUrlAsync(ResearchId, url ?? ""));
+    }
+
+    private async Task ChangeAsync(Func<ResearchService, Task> change)
+    {
+        try
+        {
+            await Runner.RunAsync(change);
+            error = null;
+            session!.NotifyResearchChanged();
+        }
+        catch (Exception ex) when (ex is AppValidationException or ForbiddenException or NotFoundException)
+        {
+            error = ex.Message;
+        }
+    }
+
+    // Titles and addresses can change in another window; the notes editor keeps its own content.
+    private void OnSessionChanged(WorkspaceChange change)
+    {
+        if (change == WorkspaceChange.Research)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (session is not null)
+        {
+            session.Changed -= OnSessionChanged;
+        }
+    }
+}

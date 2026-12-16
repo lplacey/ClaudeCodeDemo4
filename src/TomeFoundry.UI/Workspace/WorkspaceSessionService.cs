@@ -18,6 +18,9 @@ public enum WorkspaceChange
     /// <summary>The current project's style sheet changed.</summary>
     Styles,
 
+    /// <summary>The current project's research library or chapter/scene notes changed.</summary>
+    Research,
+
     Preferences,
 }
 
@@ -221,6 +224,8 @@ public sealed class WorkspaceSession
     public void NotifyManuscriptChanged() => Changed?.Invoke(WorkspaceChange.Manuscript);
 
     public void NotifyStylesChanged() => Changed?.Invoke(WorkspaceChange.Styles);
+
+    public void NotifyResearchChanged() => Changed?.Invoke(WorkspaceChange.Research);
 
     /// <summary>Applies new preferences in every window and saves them.</summary>
     public async Task UpdatePreferencesAsync(EditorPreferences updated)

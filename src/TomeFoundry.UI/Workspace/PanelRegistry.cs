@@ -32,12 +32,12 @@ public sealed class PanelRegistry
             new("characters", "Characters", "👤", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.5", "Character list from the Story Bible."),
             new("locations", "Locations", "📍", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.5", "Location list from the Story Bible."),
             new("plotlines", "Plotlines", "🧵", typeof(PlaceholderPanel), PanelDock.Left, "Phase 2", "Plots, subplots and story arcs."),
-            new("research", "Research", "🔎", typeof(PlaceholderPanel), PanelDock.Left, "Phase 1.2", "Notes, images, PDFs and links."),
+            new("research", "Research", "🔎", typeof(ResearchPanel), PanelDock.Left, "Phase 1.2", "Notes, images, PDFs, links and files."),
             new("scene-details", "Scene Details", "🧾", typeof(SceneDetailsPanel), PanelDock.Right, "Phase 1.0", "Status, summary and metadata of the current scene."),
             new("character-references", "Character References", "🔗", typeof(PlaceholderPanel), PanelDock.Right, "Phase 2", "Characters mentioned in the current scene."),
             new("writing-goals", "Writing Goals", "🎯", typeof(PlaceholderPanel), PanelDock.Right, "Phase 1.5", "Session, daily and project word counts."),
             new("ai-assistant", "AI Assistant", "✨", typeof(PlaceholderPanel), PanelDock.Right, "Phase 2", "Optional, manuscript-aware assistance."),
-            new("notes", "Notes", "📝", typeof(PlaceholderPanel), PanelDock.Right, "Phase 1.2", "Notes for the current chapter or scene."),
+            new("notes", "Notes", "📝", typeof(NotesPanel), PanelDock.Right, "Phase 1.2", "Notes and research for the current chapter or scene."),
         ];
         byId = Panels.ToDictionary(p => p.Id);
     }

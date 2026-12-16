@@ -176,6 +176,33 @@ function parseContent(json) {
     try { return JSON.parse(json); } catch { return null; }
 }
 
+// ---------------------------------------------------------------- typewriter scrolling (catalog 2.6)
+
+// Keeps the line being written in the middle of the scrolling pane. The page has generous top and bottom padding in
+// typewriter mode (app.css) so the first and last lines can reach the middle too.
+function scrollParent(element) {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+        const overflow = getComputedStyle(node).overflowY;
+        if (overflow === 'auto' || overflow === 'scroll') return node;
+    }
+    return document.scrollingElement;
+}
+
+function centerCaret(inst) {
+    inst.centerFrame = 0;
+    if (!inst.typewriter || inst.editor.isDestroyed || !inst.editor.isFocused) return;
+    const view = inst.editor.view;
+    const coords = view.coordsAtPos(view.state.selection.head);
+    const scroller = scrollParent(view.dom);
+    const box = scroller.getBoundingClientRect();
+    const offset = (coords.top + coords.bottom) / 2 - (box.top + box.height / 2);
+    if (Math.abs(offset) > 2) scroller.scrollTop += offset;
+}
+
+function scheduleCenter(inst) {
+    if (inst.typewriter && !inst.centerFrame) inst.centerFrame = requestAnimationFrame(() => centerCaret(inst));
+}
+
 // ---------------------------------------------------------------- last-chance save
 
 // Normal saves go through Blazor within a second of typing. If the window closes inside that second, post the
@@ -197,7 +224,10 @@ window.addEventListener('pagehide', () => {
 
 export function createEditor(element, dotnetRef, options = {}) {
     const id = nextId++;
-    const inst = { id, dotnetRef, saveUrl: options.saveUrl || null, dirty: false, timer: null, firstDirtyAt: 0, selTimer: null, saving: Promise.resolve() };
+    const inst = {
+        id, dotnetRef, saveUrl: options.saveUrl || null, dirty: false, timer: null, firstDirtyAt: 0, selTimer: null, saving: Promise.resolve(),
+        typewriter: options.typewriter === true, centerFrame: 0,
+    };
 
     inst.editor = new Editor({
         element,
@@ -220,8 +250,14 @@ export function createEditor(element, dotnetRef, options = {}) {
             if (transaction.docChanged) scheduleSave(inst);
         },
         onSelectionUpdate: () => scheduleSelection(inst),
-        onTransaction: () => scheduleSelection(inst),
-        onFocus: () => dotnetRef.invokeMethodAsync('OnEditorFocused').catch(() => {}),
+        onTransaction: ({ transaction }) => {
+            scheduleSelection(inst);
+            if (transaction.docChanged || transaction.selectionSet) scheduleCenter(inst);
+        },
+        onFocus: () => {
+            dotnetRef.invokeMethodAsync('OnEditorFocused').catch(() => {});
+            scheduleCenter(inst);
+        },
     });
 
     instances.set(id, inst);
@@ -271,10 +307,19 @@ export function destroyEditor(id) {
     if (!inst) return null;
     clearTimeout(inst.timer);
     clearTimeout(inst.selTimer);
+    cancelAnimationFrame(inst.centerFrame);
     const pending = inst.dirty ? payload(inst.editor) : null;
     inst.editor.destroy();
     instances.delete(id);
     return pending;
+}
+
+/** Turns typewriter scrolling on or off for one editor. */
+export function setTypewriter(id, on) {
+    const inst = instances.get(id);
+    if (!inst) return;
+    inst.typewriter = !!on;
+    scheduleCenter(inst);
 }
 
 export function setContent(id, json) {

@@ -34,6 +34,8 @@ internal sealed class MainForm : Form
             environment = await CoreWebView2Environment.CreateAsync(browserExecutableFolder: null, userDataFolder: userDataFolder);
             await webView.EnsureCoreWebView2Async(environment);
             Configure(webView.CoreWebView2);
+            // Full-screen writing (catalog 2.5): the page asks for full screen; the window itself follows.
+            webView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(webView.CoreWebView2.ContainsFullScreenElement);
             webView.CoreWebView2.Navigate(session.StartUrl);
         }
         catch (WebView2RuntimeNotFoundException)
@@ -106,6 +108,24 @@ internal sealed class MainForm : Form
         }
 
         Close();
+    }
+
+    private FormWindowState windowStateBeforeFullScreen = FormWindowState.Normal;
+
+    private void SetFullScreen(bool on)
+    {
+        if (on)
+        {
+            windowStateBeforeFullScreen = WindowState;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Normal; // re-maximizing without a border covers the taskbar
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = windowStateBeforeFullScreen;
+        }
     }
 
     private static void OpenExternal(string url)

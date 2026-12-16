@@ -13,6 +13,53 @@ public sealed class EditorStateAndAppearanceTests
     private static readonly Guid C = Guid.NewGuid();
 
     [Fact]
+    public void AResearchReferenceTakesTheSecondPaneUntilADocumentOrSplitOffReplacesIt()
+    {
+        var research = Guid.NewGuid();
+        var state = new ProjectEditorState();
+        state.OpenDocument(A);
+        state.SetSplit(true);
+        state.OpenDocument(B, inSecondary: true);
+
+        Assert.True(state.ShowReference(research));
+        Assert.Equal((true, research, (Guid?)null), (state.Split, state.Reference, state.Secondary));
+        Assert.False(state.ShowReference(research));
+
+        state.OpenDocument(C, inSecondary: true);
+        Assert.Null(state.Reference);
+
+        state.ShowReference(research);
+        state.SetSplit(false);
+        Assert.Null(state.Reference);
+
+        // Showing a reference turns split screen on by itself.
+        Assert.True(state.ShowReference(research));
+        Assert.True(state.Split);
+        Assert.True(state.CloseReference());
+        Assert.Equal(A, state.Active);
+    }
+
+    [Fact]
+    public void WritingModesAreSavedWithTheLayout()
+    {
+        var registry = new PanelRegistry();
+        var model = WorkspaceLayoutModel.CreateDefault(registry);
+        Assert.False(model.Writing.DistractionFree);
+        Assert.True(model.SetWritingMode(WritingMode.DistractionFree, true));
+        Assert.False(model.SetWritingMode(WritingMode.DistractionFree, true));
+        Assert.True(model.SetWritingMode(WritingMode.PageView, true));
+        model.EditorState(A).ShowReference(B);
+
+        var restored = WorkspaceLayoutModel.Deserialize(model.Serialize(), registry);
+        Assert.Equal((true, false, true), (restored.Writing.DistractionFree, restored.Writing.Typewriter, restored.Writing.PageView));
+        Assert.Equal(B, restored.EditorState(A).Reference);
+
+        // Layouts saved before Phase 1.2 have no writing modes.
+        var old = WorkspaceLayoutModel.Deserialize("""{"Version":1,"Writing":null}""", registry);
+        Assert.False(old.Writing.Typewriter);
+    }
+
+    [Fact]
     public void OpeningDocumentsAddsTabsAndSetsTheActiveOne()
     {
         var state = new ProjectEditorState();

@@ -55,3 +55,11 @@ This script checks four things:
 ```sh
 node tests/e2e/yaml-check.js deploy <rendered-truenas-yaml>
 ```
+
+## Phase 1.2 — `phase12-e2e.js`, 35 checks
+
+Import (Markdown, an exported Word file, text into a project, a zipped Scrivener project), PDF/Word/Markdown export downloads, distraction-free / page view / typewriter / full screen, research uploads, links and notes, the reference pane, Notes panel, and persistence after a reload. Builds its Scrivener zip with PowerShell, so it runs on Windows. Creates new projects, so any existing layout works; run it from the repository root.
+
+```sh
+node tests/e2e/phase12-e2e.js http://127.0.0.1:5087 <screenshot-folder>
+```

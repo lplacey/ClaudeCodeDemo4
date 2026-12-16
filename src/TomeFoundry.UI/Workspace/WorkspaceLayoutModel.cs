@@ -17,6 +17,35 @@ public enum SidebarMode
 
 public sealed record WindowBounds(int X, int Y, int Width, int Height);
 
+public enum WritingMode
+{
+    /// <summary>Hides the top bar and tabs and turns both sidebars into slide-outs (catalog 2.4, 15.16).</summary>
+    DistractionFree,
+
+    /// <summary>Keeps the line being written in the middle of the window (catalog 2.6).</summary>
+    Typewriter,
+
+    /// <summary>Shows text on printed-size pages (catalog 2.34).</summary>
+    PageView,
+}
+
+/// <summary>Writing modes, shared by every project. Full screen (2.5) is not saved: browsers only allow it on a click or key press.</summary>
+public sealed class WritingModes
+{
+    public bool DistractionFree { get; set; }
+
+    public bool Typewriter { get; set; }
+
+    public bool PageView { get; set; }
+
+    public bool IsOn(WritingMode mode) => mode switch
+    {
+        WritingMode.DistractionFree => DistractionFree,
+        WritingMode.Typewriter => Typewriter,
+        _ => PageView,
+    };
+}
+
 public sealed class SidebarSettings
 {
     public const int MinWidth = 200;
@@ -46,6 +75,11 @@ public sealed class ProjectEditorState
     /// <summary>When set, the main pane shows this item and everything beneath it as one continuous document.</summary>
     public Guid? Continuous { get; set; }
 
+    /// <summary>
+    /// A research item shown in the second pane instead of a document (side-by-side reference, catalog 2.20, 7.18).
+    /// </summary>
+    public Guid? Reference { get; set; }
+
     /// <summary>Opens a document as a tab and makes it the active (or the split pane's) document.</summary>
     public bool OpenDocument(Guid nodeId, bool inSecondary = false)
     {
@@ -58,6 +92,7 @@ public sealed class ProjectEditorState
         if (inSecondary && Split)
         {
             Secondary = nodeId;
+            Reference = null;
             if (Active == nodeId)
             {
                 Active = Open.FirstOrDefault(id => id != nodeId) is var other && other != Guid.Empty ? other : null;
@@ -109,6 +144,24 @@ public sealed class ProjectEditorState
         return before != Fingerprint();
     }
 
+    /// <summary>Shows a research item beside the main document, turning split screen on.</summary>
+    public bool ShowReference(Guid researchId)
+    {
+        var before = Fingerprint();
+        Split = true;
+        Reference = researchId;
+        Secondary = null;
+        Normalize();
+        return before != Fingerprint();
+    }
+
+    public bool CloseReference()
+    {
+        var before = Fingerprint();
+        Reference = null;
+        return before != Fingerprint();
+    }
+
     public bool SetContinuous(Guid? nodeId)
     {
         var before = Fingerprint();
@@ -157,6 +210,7 @@ public sealed class ProjectEditorState
         if (!Split)
         {
             Secondary = null;
+            Reference = null;
         }
         else if (Secondary is { } s && !Open.Contains(s))
         {
@@ -169,7 +223,7 @@ public sealed class ProjectEditorState
         }
     }
 
-    private string Fingerprint() => $"{string.Join(',', Open)}|{Active}|{Split}|{Secondary}|{Continuous}";
+    private string Fingerprint() => $"{string.Join(',', Open)}|{Active}|{Split}|{Secondary}|{Continuous}|{Reference}";
 }
 
 public sealed class PanelPlacement
@@ -210,6 +264,8 @@ public sealed class WorkspaceLayoutModel
     public SidebarSettings Right { get; set; } = new();
 
     public List<PanelPlacement> Panels { get; set; } = [];
+
+    public WritingModes Writing { get; set; } = new();
 
     /// <summary>Open documents and editor layout per project, keyed by project id.</summary>
     public Dictionary<Guid, ProjectEditorState> Editors { get; set; } = [];
@@ -258,6 +314,29 @@ public sealed class WorkspaceLayoutModel
     }
 
     public SidebarSettings Sidebar(PanelDock dock) => dock == PanelDock.Right ? Right : Left;
+
+    public bool SetWritingMode(WritingMode mode, bool on)
+    {
+        if (Writing.IsOn(mode) == on)
+        {
+            return false;
+        }
+
+        switch (mode)
+        {
+            case WritingMode.DistractionFree:
+                Writing.DistractionFree = on;
+                break;
+            case WritingMode.Typewriter:
+                Writing.Typewriter = on;
+                break;
+            default:
+                Writing.PageView = on;
+                break;
+        }
+
+        return true;
+    }
 
     public IReadOnlyList<PanelPlacement> PanelsIn(PanelDock dock) =>
         Panels.Where(p => p.Dock == dock).OrderBy(p => p.Order).ToList();
@@ -381,6 +460,7 @@ public sealed class WorkspaceLayoutModel
     public void Normalize(PanelRegistry registry)
     {
         Editors ??= [];
+        Writing ??= new WritingModes();
         foreach (var state in Editors.Values)
         {
             state.Normalize();

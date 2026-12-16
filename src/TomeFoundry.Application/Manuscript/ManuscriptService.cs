@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ValueGeneration;
 using TomeFoundry.Application.Abstractions;
 using TomeFoundry.Application.Authorization;
+using TomeFoundry.Application.Formats;
+using TomeFoundry.Application.Import;
 using TomeFoundry.Domain.Manuscript;
 
 namespace TomeFoundry.Application.Manuscript;
@@ -294,6 +296,67 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    // ---------------------------------------------------------------- import
+
+    /// <summary>
+    /// Adds an imported manuscript to the end of the project's front matter, manuscript and back matter (catalog 1.15,
+    /// 16.8–16.11, 16.19). Types are first adjusted to the structure rules. Returns the id created for each imported item.
+    /// </summary>
+    internal async Task<Dictionary<ImportedNode, Guid>> AddImportedAsync(Guid projectId, ImportedManuscript imported, CancellationToken cancellationToken = default)
+    {
+        await authorizer.EnsureAsync(projectId, ProjectPermission.Edit, cancellationToken);
+        await EnsureStructureAsync(projectId, cancellationToken);
+        var nodes = await LoadProjectNodesAsync(projectId, cancellationToken);
+        var ids = new Dictionary<ImportedNode, Guid>();
+
+        void Add(IEnumerable<ImportedNode> items, ManuscriptNode parent, int sortOrder)
+        {
+            foreach (var item in items)
+            {
+                var node = new ManuscriptNode
+                {
+                    Id = NewId(),
+                    ProjectId = projectId,
+                    ParentId = parent.Id,
+                    NodeType = item.Type,
+                    Title = string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : Clean(item.Title, 200),
+                    Summary = string.IsNullOrWhiteSpace(item.Summary) ? null : Clean(item.Summary, 4000),
+                    SortOrder = sortOrder++,
+                };
+                db.ManuscriptNodes.Add(node);
+                ids[item] = node.Id;
+                if (item.Blocks.Count > 0)
+                {
+                    try
+                    {
+                        ApplyContent(node, new ContentUpdate(Pm.ToJson(item.Blocks), Pm.PlainText(item.Blocks)), null);
+                    }
+                    catch (AppValidationException)
+                    {
+                        throw new AppValidationException($"“{node.Title}” is too large to import as one document. Split it in the original file and import again.");
+                    }
+                }
+
+                Add(item.Children, node, 0);
+            }
+        }
+
+        foreach (var (section, items) in new[]
+        {
+            (ManuscriptNodeType.FrontMatter, imported.FrontMatter),
+            (ManuscriptNodeType.Body, imported.Body),
+            (ManuscriptNodeType.BackMatter, imported.BackMatter),
+        })
+        {
+            ImportStructure.Normalize(items, section);
+            var parent = nodes.Values.First(n => n.ParentId == null && n.NodeType == section);
+            Add(items, parent, Children(parent.Id, nodes).Count);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return ids;
+    }
+
     // ---------------------------------------------------------------- new projects
 
     /// <summary>The structure every new project starts with: a title page, Chapter 1 with Scene 1, and an About the Author page.</summary>
@@ -522,7 +585,7 @@ public sealed class ManuscriptService(IAppDbContext db, IProjectAuthorizer autho
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
-    private static Guid NewId() => IdGenerator.Next(null!);
+    internal static Guid NewId() => IdGenerator.Next(null!);
 
     private static NodeDetails ToDetails(ManuscriptNode node) =>
         new(node.Id, node.ProjectId, node.ParentId, node.NodeType, node.Title, node.Status, node.Summary, node.IsFavorite,

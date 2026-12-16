@@ -1,4 +1,5 @@
 @implements IAsyncDisposable
+@using Microsoft.AspNetCore.Components.Routing
 @inject WorkspaceSessionService Sessions
 @inject ICurrentUser CurrentUser
 @inject IJSRuntime JS
@@ -26,7 +27,7 @@ else
             <button class="tf-icon-btn tf-mobile-only" title="Details" aria-label="Toggle details" @onclick="() => ToggleOpen(PanelDock.Right)">☷</button>
         </header>
 
-        <Sidebar Dock="PanelDock.Left" Title="Navigator" Layout="layout" IsOpen="leftOpen"
+        <Sidebar Dock="PanelDock.Left" Title="Navigator" Layout="layout" IsOpen="leftOpen" ForceSlideOut="DistractionFree"
                  OnOpenChanged="open => SetOpen(PanelDock.Left, open)"
                  OnModeChanged="mode => SetMode(PanelDock.Left, mode)"
                  OnSectionToggled="ToggleSection" />
@@ -35,7 +36,7 @@ else
             @ChildContent
         </main>
 
-        <Sidebar Dock="PanelDock.Right" Title="Details" Layout="layout" IsOpen="rightOpen"
+        <Sidebar Dock="PanelDock.Right" Title="Details" Layout="layout" IsOpen="rightOpen" ForceSlideOut="DistractionFree"
                  OnOpenChanged="open => SetOpen(PanelDock.Right, open)"
                  OnModeChanged="mode => SetMode(PanelDock.Right, mode)"
                  OnSectionToggled="ToggleSection" />
@@ -84,8 +85,28 @@ else
         await session.UpdatePreferencesAsync(prefs);
     }
 
-    private string ShellClasses =>
-        $"left-{layout!.Left.Mode.ToString().ToLowerInvariant()} right-{layout.Right.Mode.ToString().ToLowerInvariant()}";
+    private string ShellClasses => DistractionFree
+        ? "left-slideout right-slideout is-distraction-free"
+        : $"left-{layout!.Left.Mode.ToString().ToLowerInvariant()} right-{layout.Right.Mode.ToString().ToLowerInvariant()}";
+
+    /// <summary>Distraction-free writing (catalog 2.4, 15.16) applies only while the writing view is showing.</summary>
+    private bool DistractionFree => layout?.Writing.DistractionFree == true && onWritePage;
+
+    private bool onWritePage;
+
+    private void UpdateRoute(string uri) =>
+        onWritePage = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0] is var path
+            && path.StartsWith("projects/", StringComparison.OrdinalIgnoreCase) && path.EndsWith("/write", StringComparison.OrdinalIgnoreCase);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        var before = onWritePage;
+        UpdateRoute(e.Location);
+        if (before != onWritePage)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -94,6 +115,8 @@ else
         context = session.Context;
         seenOpenRequest = context.OpenRequest;
         session.Changed += OnSessionChanged;
+        UpdateRoute(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -241,6 +264,7 @@ else
 
     public async ValueTask DisposeAsync()
     {
+        Navigation.LocationChanged -= OnLocationChanged;
         if (session is not null)
         {
             session.Changed -= OnSessionChanged;
